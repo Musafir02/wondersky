@@ -128,6 +128,7 @@ export function atmosphere(compact) {
   const blue = new T.Color(0x91baff)
   const warm = new T.Color(0xffac73)
   const white = new T.Color(0xfff4de)
+  const afternoon = new T.Color(0xffda9e)
   function startHike() {
     hour = 14.5
     showTime()
@@ -167,22 +168,25 @@ export function atmosphere(compact) {
     const { cloud, mist, flash } = state
     const warmth = sunset * (1 - cloud)
     const daylight = day * (1 - cloud * 0.48)
-    direction.set(Math.cos(phase), elevation, -0.38 * elevation).normalize()
+    // Low side light at the riverbank at 16:45 (about 22 degrees above the horizon).
+    direction.set(-Math.cos(phase), 1.2 * elevation, -.55 * elevation).normalize()
+    const lowSun = day * (1 - cloud) * (1 - T.MathUtils.smoothstep(direction.y, .33, .73))
+    uniforms.lowSun.value = lowSun
     uniforms.skyState.value.set(day, warmth, cloud, flash)
     uniforms.mist.value = mist
     light.set(0.21 + 0.79 * daylight, 0.32 + 0.68 * daylight, 0.52 + 0.48 * daylight)
     light.x += warmth * 0.21
     light.z -= warmth * 0.19
     light.addScalar(flash * 0.34)
-    haze.set(0.65, 0.762, 0.861).lerp(dusk, warmth).lerp(overcast, cloud)
+    haze.set(.65 + .18 * lowSun, .762 + .13 * lowSun, .861 + .084 * lowSun).lerp(dusk, warmth).lerp(overcast, cloud)
     haze.multiply(light).addScalar(flash * 0.13)
     scene.fog.color.setRGB(haze.x, haze.y, haze.z, T.SRGBColorSpace)
     scene.fog.density = mist * 0.75
     key.position.copy(direction).multiplyScalar(elevation < 0 ? -1 : 1)
-    key.color.copy(blue).lerp(white, day).lerp(warm, warmth)
-    const beam = T.MathUtils.smoothstep(Math.abs(elevation), 0, 0.13)
-    key.intensity = (0.52 + 2.73 * day) * (1 - 0.85 * cloud) * (1 - 0.6 * sunset) * beam + flash * 2
-    fill.intensity = 0.46 + 1.22 * day - 0.44 * cloud * day + flash * 1.8
+    key.color.copy(blue).lerp(white, day).lerp(afternoon, lowSun).lerp(warm, warmth)
+    const beam = T.MathUtils.smoothstep(Math.abs(direction.y), 0, 0.13)
+    key.intensity = (0.52 + 2.73 * day + .34 * lowSun) * (1 - 0.85 * cloud) * (1 - 0.6 * sunset) * beam + flash * 2
+    fill.intensity = 0.46 + 1.22 * day - .22 * lowSun - 0.44 * cloud * day + flash * 1.8
     fill.color.copy(blue).lerp(white, day * 0.47)
     rain(state.rain, 0.58 + 0.32 * day + flash)
     snow(state.snow, 0.65 + 0.35 * day + flash)

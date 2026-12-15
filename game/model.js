@@ -104,5 +104,5 @@ export async function loadModel(file, source) {
   function grip(index, point) {
     return limbs[index].hand.localToWorld(point.set(0, -0.064 / scale, 0))
   }
-  return { root, pose, dispose, upper, lower, sole, standing, grip }
+  return { root, pose, dispose, upper, lower, sole, standing, grip, feet: limbs.map(limb => limb.foot) }
 }

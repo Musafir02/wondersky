@@ -188,8 +188,8 @@ function aqueduct({ site, random }) {
   }
 }
 
-export function makeRegions(renderer, solids, compact) {
-  village(solids)
+export function makeRegions(renderer, solids, compact, contacts) {
+  village(solids, contacts)
   const highlands = builders(solids, 491, true)
   citadel(highlands)
   ramparts(highlands)

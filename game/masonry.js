@@ -68,11 +68,10 @@ function surfaces() {
       float horizon=smoothstep(-.07,.28,sky.y+.11*grain);
       color=mix(vec3(.96,.48,.11),mix(vec3(.11,.16,.18),vec3(.46,.55,.63),horizon),skyState.x);
     }
-    float sunlit=sunshine(p+.08*N);
+    float sunlit=sunshine(p+.08*N)*(1.-shade(p));
     vec3 bounce=vec3(.21,.16,.105)*(1.-abs(N.y))*(1.-.56*skyState.z);
     if(mat.x>6.5) color=(mat.x>7.5 ? vec3(1.15,.14,.064) : vec3(1.25,.81,.22))*(.85+grain*.42);
     vec3 lit=color*mat.y*(daylight(N,sunlit)+bounce)*(.9+.1*N.y);
-    lit*=1.-.4*shade(p);
     if(mat.x>2.5 && mat.x<3.5)lit+=vec3(2.6,1.12,.23)*(1.-skyState.x);
     gl_FragColor=vec4(air(lit,p),1.);
   }`, { side: T.DoubleSide, defines: { PLAYER: 1 } })

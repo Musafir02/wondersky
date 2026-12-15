@@ -12,7 +12,7 @@ import { makeGlider } from './glider.js'
 import { controls } from './controls.js'
 import { setupHud } from './hud.js'
 import { survey } from './trails.js'
-import { shadowPass } from './light.js'
+import { groundContacts, shadowPass } from './light.js'
 import { soundscape } from './audio.js'
 import { makeGorge } from './gorge.js'
 import { makeRegions } from './settlements.js'
@@ -47,11 +47,12 @@ async function play() {
   const reflect = water(renderer, true)
   const cover = plants(true)
   const solids = []
-  rocks(solids)
+  const contacts = groundContacts()
+  rocks(solids, contacts)
   makeGorge(solids)
   alpineScenery(solids)
   eastScenery(solids)
-  const shadeRegions = makeRegions(renderer, solids, compact)
+  const shadeRegions = makeRegions(renderer, solids, compact, contacts)
   const climate = atmosphere(compact)
   const hiker = await makeHiker(scene, asset('Mixamo.glb'))
   const castShadow = shadowPass(renderer, scene, hiker.avatar)
@@ -96,6 +97,7 @@ async function play() {
     for (let i = 0; i < steps; i++) game.step(dt / steps, time)
     game.follow()
     ground(player)
+    contacts.update(camera.position)
     cover()
     const step = hiker.pose({ ...player, speed: player.gait || 0, rain: skyConditions.rain }, time, dt)
     wing(player, time)
