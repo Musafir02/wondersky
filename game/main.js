@@ -1,3 +1,4 @@
+import { alpineScenery } from './alpine-scenery.js'
 import * as T from 'three'
 import { scene, camera, load, terrain, sky, uniforms } from '../src/world.js'
 import { plants, rocks } from '../src/plants.js'
@@ -5,6 +6,7 @@ import { water } from '../src/water.js'
 import { landscape } from './terrain.js'
 import { atmosphere } from './atmosphere.js'
 import { makeHiker } from './hiker.js'
+import { waterLevel } from './alpine.js'
 import { makeGlider } from './glider.js'
 import { controls } from './controls.js'
 import { setupHud } from './hud.js'
@@ -46,6 +48,7 @@ async function play() {
   const solids = []
   rocks(solids)
   makeGorge(solids)
+  alpineScenery(solids)
   const shadeRegions = makeRegions(renderer, solids, compact)
   const climate = atmosphere(compact)
   const hiker = await makeHiker(scene, asset('Mixamo.glb'))
@@ -86,7 +89,7 @@ async function play() {
     }
     time += dt
     uniforms.clockTime.value = time
-    const skyConditions = climate.update(time, dt)
+    const skyConditions = climate.update(time, dt, hud.hiking)
     const steps = Math.ceil(dt / 0.025)
     for (let i = 0; i < steps; i++) game.step(dt / steps, time)
     game.follow()
@@ -96,9 +99,10 @@ async function play() {
     wing(player, time)
     audio(player, time, false, step, skyConditions)
     const wake = Math.min(1, (player.gait || 0) / 3 + (player.swim ? 0.24 : 0))
+    const level = waterLevel(player.x, player.z)
     uniforms.wake.value.set(
       player.x + (player.swim ? 0.34 * Math.sin(player.heading) : 0),
-      player.y < 0.07 ? player.z - (player.swim ? 0.34 * Math.cos(player.heading) : 0) : 9000,
+      player.y < level + 0.07 ? player.z - (player.swim ? 0.34 * Math.cos(player.heading) : 0) : 9000,
       Math.sin(player.heading) * wake,
       -Math.cos(player.heading) * wake,
     )
@@ -111,7 +115,7 @@ async function play() {
     const lightingChanged =
       lastLight.distanceToSquared(uniforms.lightTint.value) > 0.001 ||
       lastSun.distanceToSquared(uniforms.sun.value) > 0.001
-    const nearWater = player.y < 1 && frames % 2 === 0
+    const nearWater = player.y < level + 1 && frames % 2 === 0
     if (nearWater || lightingChanged || distance > 0.4 || (frames % 3 === 0 && distance > 0.01) || frames % 36 === 0) {
       reflect()
       lastLight.copy(uniforms.lightTint.value)

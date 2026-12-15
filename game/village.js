@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { height, scene, shader } from '../src/world.js'
 import { builders, glass, lime, slate, stone, trim, wood } from './masonry.js'
+import { cabin } from './alpine.js'
 import { houses, crossing, bridgeHeight } from './regions.js'
 
 const { PI, sin, cos, hypot, atan2 } = Math
@@ -32,7 +33,7 @@ function cottage(site, smoke, x, z, width, depth, angle, floors) {
   const chimney = [-half * .56, peak + 1.16, -end * .37]
   box(chimney[0], peak - half * .59, chimney[2], .96, 1.16 + half * .59, .91, stone, .95)
   box(...chimney, 1.17, .22, 1.12, trim, .78)
-  if (floors === 2 || x === -33) smoke.push(world(...chimney))
+  if (floors === 2 || x === -33 || x === cabin[0]) smoke.push(world(...chimney))
   function window(frame, u, v, w, size = 1.23) {
     frame.box(u, v - .08, w, size + .22, 1.58, .22, wood, .55)
     frame.box(u, v, w + .12, size, 1.34, .055, glass)
@@ -182,6 +183,7 @@ export function village(solids) {
   const smoke = []
   for (const home of houses) cottage(site, smoke, ...home)
   well(site, -33, 51)
+  cottage(site, smoke, ...cabin, 12, 10, -1.13, 2)
   for (const [x, z, a, b] of [[-8, 72, -9, 91], [-24, 78, -38, 85], [-60, 72, -44, 81],
     [-72, 46, -65, 36], [-24, 30, -34, 26], [-49, 62, -39, 63], [-7, 38, -6, 50]]) {
     const n = Math.ceil(hypot(a - x, b - z) / 2.65)

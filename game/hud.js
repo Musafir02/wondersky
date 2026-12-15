@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { climb, descent, launch, lake, drawAlpine } from './alpine.js'
 import { camera, height } from '../src/world.js'
 import { trails, biome } from './trails.js'
 import { aqueduct, drawRoads, houses, hillX, hillZ } from './regions.js'
@@ -79,6 +80,19 @@ function gorgeChart(image) {
   ctx.fillStyle = '#623e25'
   for (const [x, z, w, d] of houses) ctx.fillRect(x - w / 2, z - d / 2, w, d)
   ctx.fillRect(aqueduct.x - 2, aqueduct.z - aqueduct.halfWidth, aqueduct.end - aqueduct.x + 2, aqueduct.halfWidth * 2)
+  ctx.fillStyle = '#42bfc4'
+  ctx.beginPath()
+  ctx.ellipse(lake.x, lake.z, lake.rx, lake.rz, 0, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.strokeStyle = '#ffe5a1'
+  ctx.lineWidth = 5
+  drawAlpine(ctx)
+  ctx.setLineDash([12, 9])
+  ctx.strokeStyle = '#ff942d'
+  ctx.beginPath()
+  ctx.moveTo(launch[0], launch[1])
+  ctx.lineTo(descent[0][0], descent[0][1])
+  ctx.stroke()
   return chart
 }
 
@@ -114,6 +128,7 @@ export async function setupHud(controls, survey, asset, climate) {
     [0, -13],
     [-4, -14],
     [-15, -11],
+    [0, 0],
   ]
   function position(el, point) {
     el.style.left = ((point.x + 1024) * 100) / 2048 + '%'
@@ -148,6 +163,63 @@ export async function setupHud(controls, survey, asset, climate) {
       listButtons[j].innerHTML = `<b>${survey.visited.has(j) ? '✓' : j + 1}</b>${t.name}`
     })
   }
+  let leg = null
+  let waypoint = 0
+  const loop = get('loop')
+  function beginLoop() {
+    climate.startHike()
+    controls.travel(7, [climb[0][0], climb[0][1], Math.PI / 2])
+    leg = climb
+    waypoint = 1
+    refresh()
+    close()
+  }
+  loop.onclick = beginLoop
+  function guide() {
+    if (!leg) return trails[survey.active]
+    // Rejoin the marked path after cutting a switchback or missing a post.
+    if (leg === climb || waypoint > 0) {
+      for (let i = waypoint + 1; i < leg.length; i++) {
+        const [x, z] = leg[i]
+        if (Math.hypot(x - player.x, z - player.z) < 7) waypoint = i
+      }
+    }
+    const [a, b] = leg[waypoint]
+    const distance = Math.hypot(player.x - a, player.z - b)
+    const last = waypoint === leg.length - 1
+    const takeoff = leg === climb && last
+    const landing = leg === descent && waypoint === 0
+    if (takeoff && (player.gliding || player.x > a + 3)) {
+      leg = descent
+      waypoint = 0
+    } else if (!takeoff && distance < (landing ? 4.2 : last ? 4 : 5) && player.grounded) {
+      if (last) {
+        leg = null
+        refresh()
+        notify('Icefall loop complete', 'Back in Starter Valley')
+        return trails[survey.active]
+      }
+      waypoint++
+    }
+    const [x, z] = leg[waypoint]
+    if (leg === descent) {
+      if (waypoint) objective('Teal trail', 'Return to Starter Valley')
+      else if (player.gliding) objective('Release to glide straight', 'Land by the cabin')
+      else objective('Glacial Basin', 'Reach the cabin flag')
+    } else if (waypoint < climb.length - 1) {
+      objective('Amber trail', 'Hike to Icefall Pass')
+    } else if (Math.hypot(x - player.x, z - player.z) < 4) {
+      objective('Launch here', 'Glide to the cabin')
+      return trails[9]
+    } else {
+      objective('Amber trail', 'Reach the launch poles')
+    }
+    return { x, z }
+  }
+  function objective(hint, label) {
+    if (get('name').textContent !== label) get('name').textContent = label
+    if (get('count').textContent !== hint) get('count').textContent = hint
+  }
   function refresh() {
     const total = survey.visited.size
     get('visited').textContent = `${total} of ${trails.length} flags surveyed`
@@ -160,6 +232,7 @@ export async function setupHud(controls, survey, asset, climate) {
   }
   let pauseOnUnlock = false
   function open(showMap) {
+    loop.textContent = leg ? 'Restart the Icefall loop' : 'Start the Icefall loop'
     climate.showTime()
     controls.clear()
     paused = true
@@ -173,10 +246,10 @@ export async function setupHud(controls, survey, asset, climate) {
     get('help').textContent = finished
       ? 'You found all flags. Keep exploring or reset the survey.'
       : 'Visit the flags in any order. Click or swipe to look. Move with WASD or the stick. Hold X to walk or sneak. Hold Shift or tap the sprint button to sprint. C crouches or slides. Hold jump to leap higher. Move uphill to climb and jump to pull over ledges. Walk into deep water to swim.'
-    get('help').textContent += ' Open the map (M) and travel to Icefall Pass. Press G or tap Glide to launch. Steer left or right and pull back to slow down. Fold with G or land automatically.'
+    get('help').textContent += ' Start the Icefall loop from the trail map. Follow amber posts to the launch deck. Press G or tap Glide, then release movement to coast to the cabin. Follow teal posts home.'
     if (showMap) {
       position(playerPin, player)
-      choose(Math.max(0, survey.active))
+      choose(leg === climb ? 4 : leg === descent ? (waypoint ? 7 : 9) : Math.max(0, survey.active))
     }
     if (!panel.open) panel.showModal()
     panel.scrollTop = 0
@@ -203,11 +276,13 @@ export async function setupHud(controls, survey, asset, climate) {
   get('map').onclick = get('openAtlas').onclick = get('objective').onclick = () => open(true)
   get('pause').onclick = () => open(false)
   get('track').onclick = () => {
+    leg = null
     survey.track(selected)
     refresh()
     close()
   }
   get('travel').onclick = () => {
+    leg = null
     controls.travel(selected)
     if (!survey.visited.has(selected)) survey.track(selected)
     refresh()
@@ -215,6 +290,7 @@ export async function setupHud(controls, survey, asset, climate) {
   }
   get('reset').onclick = () => {
     if (survey.visited.size === trails.length) survey.restart()
+    leg = null
     controls.travel(0)
     refresh()
     close()
@@ -231,14 +307,17 @@ export async function setupHud(controls, survey, asset, climate) {
   function announce(p) {
     refresh()
     const end = survey.visited.size === trails.length
+    notify(end ? 'All flags found' : 'Flag surveyed', end ? 'Wondersky complete' : p.name)
+  }
+  function notify(title, message) {
     const toast = get('toast')
-    toast.innerHTML = `<small>${end ? 'All flags found' : 'Flag surveyed'}</small>${end ? 'Wondersky complete' : p.name}`
+    toast.innerHTML = `<small>${title}</small>${message}`
     toast.classList.add('show')
     clearTimeout(toastTimer)
     toastTimer = setTimeout(() => toast.classList.remove('show'), 3400)
   }
   function paint() {
-    const p = trails[survey.active]
+    const p = guide()
     const yaw = controls.yaw
     if (get('biome').textContent !== biome(player)) get('biome').textContent = biome(player)
     let bearing = null
@@ -274,15 +353,16 @@ export async function setupHud(controls, survey, asset, climate) {
     )
     mini.fillStyle = '#0e232a4a'
     mini.fillRect(0, 0, 264, 264)
-    trails.forEach((t, i) => {
+    const points = leg ? [p] : trails
+    points.forEach((t, i) => {
       const dx = t.x - player.x,
         dz = t.z - player.z
-      if (i !== survey.active && Math.hypot(dx, dz) > 95) return
+      if (!leg && i !== survey.active && Math.hypot(dx, dz) > 95) return
       const k = Math.min(factor, 112 / Math.max(0.01, Math.hypot(dx, dz)))
       mini.save()
       mini.translate(132 + dx * k, 132 + dz * k)
       mini.rotate(Math.PI / 4)
-      mini.fillStyle = i === survey.active ? '#ffda75' : survey.visited.has(i) ? '#76d9ad' : '#fff9'
+      mini.fillStyle = leg || i === survey.active ? '#ffda75' : survey.visited.has(i) ? '#76d9ad' : '#fff9'
       mini.strokeStyle = '#23312c'
       mini.lineWidth = 3
       mini.fillRect(-8, -8, 16, 16)
@@ -292,7 +372,9 @@ export async function setupHud(controls, survey, asset, climate) {
     arrow.style.transform = `rotate(${yaw}rad)`
   }
   refresh()
+  if (new URLSearchParams(location.search).get('loop') === '1') beginLoop()
   return {
+    get hiking() { return leg !== null },
     paint,
     announce,
     get paused() {

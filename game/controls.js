@@ -2,6 +2,7 @@ import * as T from 'three'
 import { forest, height as terrainHeight, camera } from '../src/world.js'
 import { surfaceAt, constrainGorge, caveWidth, gorgeX, gorgeZ } from './gorge-terrain.js'
 import { clamp } from '../src/core.js'
+import { waterLevel, launch } from './alpine.js'
 import { trails } from './trails.js'
 import { createMotion, resetBody, stepMotion, startSlide, canGlide, toggleGlider } from './physics.js'
 
@@ -59,8 +60,8 @@ export function controls(canvas, obstacles) {
     drag = null
     center()
   }
-  function travel(i) {
-    const [x, z, angle] = trails[i].entry
+  function travel(i, entry = trails[i].entry) {
+    const [x, z, angle] = entry
     Object.assign(player, { x, z, heading: angle, y: surfaceAt(x, z, Infinity, terrainHeight(x, z)) })
     resetMotion()
     yaw = angle
@@ -86,7 +87,17 @@ export function controls(canvas, obstacles) {
   stick.onlostpointercapture = center
   const jumpButton = byId('jump')
   const glide = byId('glide')
-  const deploy = () => toggleGlider(player, yaw, height)
+  function onLaunch() {
+    return player.grounded && Math.abs(player.z - launch[1]) < 5 &&
+      player.x > launch[0] - 4 && player.x < launch[0] + 3
+  }
+  const deploy = () => {
+    if (onLaunch()) {
+      yaw = Math.PI / 2
+      pitch = -.08
+    }
+    toggleGlider(player, yaw, height)
+  }
   glide.onpointerdown = (e) => {
     if (e.button === 0) deploy()
   }
@@ -196,7 +207,7 @@ export function controls(canvas, obstacles) {
       }
     return constrainGorge(clamp(x, -977, 977), clamp(z, -978, 483), player)
   }
-  const env = { height, resolve }
+  const env = { height, resolve, waterLevel }
   const key = (code) => Number(keys.has(code))
 
   let climbFraming = 0,
@@ -286,7 +297,7 @@ export function controls(canvas, obstacles) {
     zoom = 6 * p.boost + 4 * p.slide
   }
   function motionCamera() {
-    const available = player.gliding || canGlide(player, yaw, height)
+    const available = player.gliding || canGlide(player, onLaunch() ? Math.PI / 2 : yaw, height)
     if (glide.hidden === available) glide.hidden = !available
     if (glide.classList.contains('active') !== player.gliding) {
       byId('hud').classList.toggle('flying', player.gliding)
@@ -304,11 +315,12 @@ export function controls(canvas, obstacles) {
     motionCamera()
     const portrait = innerWidth / innerHeight < 0.95
     const wing = T.MathUtils.smoothstep(player.wing, 0, 1)
-    const depth = player.swim ? 1 : clamp(-player.y / 0.8, 0, 1)
+    const level = waterLevel(player.x, player.z)
+    const depth = player.swim ? 1 : clamp((level - player.y) / 0.8, 0, 1)
     const chase = portrait ? 3.78 : 3.08 - 0.27 * player.boost
     const range = T.MathUtils.lerp(T.MathUtils.lerp(chase, 4.12, depth), Math.max(9, 8.35 / camera.aspect), wing)
     const pivot = cameraHeight ?? player.y + 1.04
-    const inWater = player.swim || player.y < 0
+    const inWater = player.swim || player.y < level
     const orbit = pitch + Math.min(0, pitch) * 0.5 * depth
     const rise = 0.75 + wing * 1.6 - Math.sin(orbit) * range
     const back = range * Math.cos(orbit)
@@ -320,8 +332,8 @@ export function controls(canvas, obstacles) {
     // A submerged body needs less clearance along the camera boom.
     // Keep the lens above the waves and let the view tilt up at the waterline.
     const clearance = Math.max(0.2, 0.78 - drop)
-    const padding = inWater ? Math.min(clearance, Math.max(0, pivot - 0.36)) : clearance
-    const waterLift = inWater ? Math.max(0, 0.36 - pivot - rise) : 0
+    const padding = inWater ? Math.min(clearance, Math.max(0, pivot - level - 0.36)) : clearance
+    const waterLift = inWater ? Math.max(0, level + 0.36 - pivot - rise) : 0
     let high = rise + waterLift
     let fraction = 1
     for (let i = 3; i <= 20; i++) {

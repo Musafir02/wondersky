@@ -1,3 +1,4 @@
+import { alpinePath, inMeadow } from './alpine.js'
 import { clamp, lerp, mulberry32 } from '../src/core.js'
 
 const { abs, hypot, sin, cos } = Math
@@ -128,11 +129,14 @@ export function sculptRegions(field) {
 }
 
 export function pathAt(x, z) {
+  if (x > 51) return alpinePath(x, z)
   if (!pathMask || x < -448 || x >= 64 || z < -128 || z >= 128) return 0
   return pathMask[(Math.floor(x * 2 + 896) + Math.floor(z * 2 + 256) * width) * 4 + 3] / 255
 }
 
 export function clearRegion(x, z) {
+  if (x > 51) return inMeadow(x, z) || alpinePath(x, z) > 0 ||
+    alpinePath(x-2, z) > 0 || alpinePath(x+2, z) > 0 || alpinePath(x, z-2) > 0 || alpinePath(x, z+2) > 0
   if (x < -448 || x > 64 || z < -128 || z > 128) return false
   if (hypot(x - hillX, z - hillZ) < 39 ||
       (x > aqueduct.x - 8 && x < aqueduct.end + 5 && abs(z - aqueduct.z) < 5)) return true
@@ -155,6 +159,14 @@ export function regionalForest(forest) {
       if (clearRegion(a, b) || a > -7 || (abs(a + 12) < 4 && b > 52)) continue
       planted.push(a, b, h * (.46 + random() * .76), random())
     }
+  }
+  for (let i = 0; i < 230; i++) {
+    const angle = random() * Math.PI * 2
+    const r = 22 + random() * 11
+    const x = 786 + r * cos(angle), z = -664 + r * sin(angle)
+    if (x < 757 || Math.abs(z + 664) < 12 || hypot(x - 794, z + 674) < 13 ||
+          alpinePath(x, z) || alpinePath(x-3, z) || alpinePath(x+3, z)) continue
+    planted.push(x, z, 4 + random() * 11, random())
   }
   const trees = new Float32Array(forest.length + planted.length)
   trees.set(planted)
