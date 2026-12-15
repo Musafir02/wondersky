@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { scene, camera, shader, height, forest } from './world.js'
+import { scene, camera, shader, groundLighting, height, forest } from './world.js'
 import { mulberry32, hash32 } from './core.js'
 import { clearGorge, gorgeX, gorgeZ } from '../game/gorge-terrain.js'
 import { trestle, causeway } from '../game/blackpine.js'
@@ -199,19 +199,28 @@ export function rocks(colliders) {
     varying float ao;
     void main(){
       p=(instanceMatrix*vec4(position,1.)).xyz;
-      n=normalize(mat3(instanceMatrix)*normal);
+      // Boulders are stretched independently on each axis.
+      mat3 basis=mat3(instanceMatrix);
+      vec3 scaleSq=vec3(dot(basis[0],basis[0]),dot(basis[1],basis[1]),dot(basis[2],basis[2]));
+      n=normalize(basis*(normal/scaleSq));
       ao=smoothstep(-.54,.81,position.y);
       gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
     }`,
     `
     varying vec3 p,n;
     varying float ao;
+    ${groundLighting}
     void main(){
       if(mirrorPass>.5 && p.y<0.) discard;
       vec2 uv=p.xz+vec2(.43,.67)*p.y;
       vec3 tex=mix(texture2D(rockMap,uv*.52).rgb,texture2D(rockMap,vec2(p.x+p.z,p.y)*.63).rgb,.63);
       float grain=texture2D(cragMap,uv*.39).r;
-      vec3 c=mix(tex,tex.ggg,.63)*(.55+grain)*daylight(normalize(n),land(p.xz).r);
+      float detail=(1.-smoothstep(6.,32.,distance(p,cameraPosition)))*(1.-mirrorPass);
+      float wet=1.-smoothstep(.04,.42,p.y);
+      float relief=(tex.g-.45)*.013+(grain-.5)*.006;
+      float roughness=mix(.65+.24*grain,.3,wet);
+      vec3 base=mix(tex,tex.ggg,.63)*(.55+grain);
+      vec3 c=shadeGround(base,p,normalize(n),relief,roughness,land(p.xz).r,detail);
       c*=mix(.37,1.,ao)*mix(.54,1.,smoothstep(.04,.39,p.y));
       gl_FragColor=vec4(air(c,p),1.);
     }`,

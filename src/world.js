@@ -4,7 +4,7 @@ import { sculptBlackpine } from '../game/blackpine.js'
 import { sculptAlpine, lake } from '../game/alpine.js'
 import { clamp, lerp } from './core.js'
 import { sculptRegions, clearRegion, regionalForest } from '../game/regions.js'
-import { sculptGorge, clearGorge, inGorge, gorgeX, gorgeZ, lip } from '../game/gorge-terrain.js'
+import { sculptGorge, clearGorge, inGorge } from '../game/gorge-terrain.js'
 
 export const scene = new T.Scene()
 export const camera = new T.PerspectiveCamera(53, innerWidth / innerHeight, 0.075, 6500)
@@ -158,11 +158,39 @@ export function shader(vs, fs, extra = {}) {
     ...extra,
   })
 }
+// Relief is in metres. Project its screen derivatives onto the surface so
+// rock faces and horizontal paths share a world-space normal without tangents.
+export const groundLighting = `
+vec3 shadeGround(vec3 color, vec3 point, vec3 normal, float relief, float roughness, float exposure, float detail){
+  vec3 across=cross(dFdy(point),normal);
+  vec3 along=cross(normal,dFdx(point));
+  float areaScale=dot(dFdx(point),across);
+  vec3 gradient=across*dFdx(relief)+along*dFdy(relief);
+  if(detail<=0.) return color*daylight(normal,exposure);
+  gradient*=sign(areaScale)/max(abs(areaScale),1.0e-9);
+  vec3 bumped=normalize(normal-detail*gradient/max(1.,length(gradient)*1.8));
+
+  vec3 light=lightDirection();
+  vec3 view=normalize(cameraPosition-point);
+  vec3 halfVector=normalize(light+view);
+  float gloss=1.-roughness;
+  float highlight=pow(max(dot(bumped,halfVector),0.),mix(8.,128.,gloss*gloss));
+  float direct=exposure*max(dot(bumped,light),0.)*smoothstep(0.,.13,sun.y)*(1.-skyState.z);
+  return color*daylight(bumped,exposure)+vec3(1.,.91,.78)*highlight*gloss*gloss*direct*detail*.56;
+}
+`
 export function terrain(build) {
   const mat = shader(
     `
     varying vec3 p,n;
+    #ifdef PLAYER
+      attribute float bankMoisture;
+      varying float dampness;
+    #endif
     void main(){
+      #ifdef PLAYER
+        dampness=bankMoisture;
+      #endif
       p=position;
       n=normal;
       gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
@@ -170,6 +198,24 @@ export function terrain(build) {
     `
     varying vec3 p,n;
     uniform sampler2D paths,alpinePaths;
+    #ifdef PLAYER
+      varying float dampness;
+    #endif
+    ${groundLighting}
+
+    // One uneven, raised stone per occupied cell. Fade before it becomes subpixel.
+    float pebbles(vec2 q, float coverage){
+      vec2 cell=q*9.;
+      vec3 seed=fract(floor(cell).xyx*vec3(.1031,.1030,.0973));
+      seed+=dot(seed,seed.yzx+33.33);
+      seed=fract((seed.xxy+seed.yzz)*seed.zyx);
+      vec2 offset=fract(cell)-.5+(seed.xy-.5)*.38;
+      offset.x+=offset.y*(seed.y-.5);
+      offset.y*=1.+seed.x*.6;
+      float radius=.12+.16*seed.y;
+      float shape=1.-smoothstep(.05,.95,dot(offset,offset)/(radius*radius));
+      return shape*smoothstep(seed.z,seed.z+.12,coverage);
+    }
     void main(){
       if(mirrorPass>.5 && p.y<(cameraPosition.x>380. && cameraPosition.z< -390. ? ${lake.level}. : 0.)) discard;
       vec3 N=normalize(n);
@@ -192,35 +238,75 @@ export function terrain(build) {
       float meadow=smoothstep(.17,.87,m.b+grain*.43);
       vec3 turf=grass*mix(vec3(1.27,1.22,.88),vec3(1.86,1.48,1.22),meadow);
       turf=mix(turf,earth*.79,smoothstep(.18,.83,m.g));
-      float cliff=max(smoothstep(.13,.42,1.-N.y+.17*(.48-grain)),smoothstep(63.,124.,p.y+grain*49.));
+      float steep=smoothstep(.13,.42,1.-N.y+.17*(.48-grain));
+      float cliff=max(steep,smoothstep(63.,124.,p.y+grain*49.));
       turf*=.76+grain*.41+m.b*.18;
+      // Keep the land map and large-scale grain visible across the valley.
       vec3 base=mix(turf,alpine,cliff);
       vec3 gravel=texture2D(sandMap,q*.24).rgb*vec3(.99,1.13,1.28)*(.62+grain);
-      vec2 stream=q-vec2(${gorgeX}.0,${gorgeZ}.0);
-      if(abs(stream.x)<19. && stream.y<0. && stream.y>-48.){
-        float bank=1.-smoothstep(.2,2.7,abs(p.y-${lip}.0)+.6*grain);
-        base=mix(base,mix(gravel*.76,rock,grain),bank);
-      }
-      base=mix(gravel,base,smoothstep(.27,1.25,p.y+.8*(grain-.45)));
-      base*=mix(.6,1.,smoothstep(-.06,.27,p.y));
+      float wet=0., trail=0., worn=0., lawn=0.;
       #ifdef PLAYER
-        vec2 pathUV=(q+vec2(448.,128.))/vec2(512.,256.);
-        float path=texture2D(paths,pathUV+.002*(earth.rg-.4)).a;
-        if(q.x>51.){
-          vec2 uv=(q+vec2(0.,${north}.)+(earth.rg-.4)*1.6)/1024.;
-          path=max(path,texture2D(alpinePaths,uv).a);
-        }
-        float lawn=1.-smoothstep(32.,50.,length((q-vec2(786.,-664.))*vec2(1.,.92))+grain*6.);
+        // Both route textures store the full footprint in alpha and wear in red.
+        vec2 trailPos=q+.75*(earth.rg-.4)+.28*(grain-.45);
+        vec2 pathUV=(trailPos+vec2(448.,128.))/vec2(512.,256.);
+        vec2 villagePath=texture2D(paths,pathUV).ar;
+        vec2 eastUV=(trailPos+vec2(0.,${north}.))/1024.;
+        vec2 eastPath=texture2D(alpinePaths,eastUV).ar;
+        villagePath*=1.-smoothstep(62.,64.,trailPos.x);
+        eastPath*=smoothstep(50.,52.,trailPos.x);
+        vec2 route=max(villagePath,eastPath);
+        trail=smoothstep(.08,.86,route.x+.23*(grain-.45))*smoothstep(.17,.68,p.y);
+        worn=smoothstep(.06,.76,route.y);
+        lawn=1.-smoothstep(32.,50.,length((q-vec2(786.,-664.))*vec2(1.,.92))+grain*6.);
         base=mix(base,turf*vec3(1.12,1.32,.87),lawn);
         snow*=1.-lawn;
         float area=1.-smoothstep(.85,1.,length((q-vec2(-306.,-24.))/vec2(116.,96.)));
         float village=1.-smoothstep(.6,1.,length((q-vec2(-36.,52.))/vec2(95.,88.)));
         base*=mix(vec3(1.),vec3(1.05,1.28,.86),max(area,village)*(1.-cliff));
-        base=mix(base,mix(gravel*vec3(1.21,.98,.78),earth,.27),smoothstep(.18,.97,path+.36*(grain-.45))*smoothstep(.24,1.,p.y));
-        if(q.x>51. && p.y>82.)base=mix(base,mix(rock,vec3(.39,.31,.24),.54)*(.86+grain*.33),path*.86);
+        wet=smoothstep(.02,.86,dampness*(.74+.34*earth.g+.26*grain));
         m.r*=sunshine(p+N*.17)*(1.-shade(p));
       #endif
-      vec3 lit=base*daylight(N,m.r)*(1.-m.g*.41);
+      float beach=(1.-smoothstep(.27,1.25,p.y+.8*(grain-.45)))*(1.-steep);
+      base=mix(base,gravel,beach);
+      vec3 tread=mix(gravel*vec3(1.13,.93,.75),earth,.46);
+      float highTrail=smoothstep(72.,108.,p.y);
+      tread=mix(tread,mix(rock,vec3(.39,.31,.24),.62)*(.86+grain*.33),highTrail);
+      vec3 shoulder=mix(gravel*vec3(1.16,.98,.84),rock,.18+.34*highTrail);
+      base=mix(base,mix(shoulder,tread,worn),trail);
+
+      float mud=wet*(1.-steep);
+      base=mix(base,rock,wet*steep);
+      vec3 silt=mix(earth*vec3(.82,.68,.55),gravel*.62,.28);
+      base=mix(base,silt,mud)*mix(1.,.73,wet);
+      snow*=1.-max(trail,wet);
+      float edge=trail*(1.-worn);
+      float exposedRock=max(steep,cliff*(1.-lawn))*(1.-max(trail,snow));
+      float detail=(1.-smoothstep(6.,32.,distance(p,cameraPosition)))*(1.-mirrorPass);
+      float resolved=1.-smoothstep(.018,.066,length(fwidth(q)));
+      // Keep derivatives outside the distance branch for correct mip selection.
+      vec2 dx=dFdx(q), dy=dFdy(q);
+      vec2 rockDx=dFdx(rockUV), rockDy=dFdy(rockUV);
+      float chips=0., stoneGrain=.46;
+      vec3 grit=vec3(.5);
+      if(detail>0.){
+        if(resolved*(edge+mud)>0.){
+          chips=resolved*pebbles(q+.07*earth.rg,edge*(.52+.47*grain)+.18*mud);
+        }
+        grit=textureGrad(sandMap,q*.81,dx*.81,dy*.81).rgb;
+        stoneGrain=textureGrad(rockMap,rockUV*.54,rockDx*.54,rockDy*.54).g;
+      }
+      float loose=max(edge,.36*beach)*(1.-mud);
+      base*=1.+detail*((grit.g-.5)*(.21*trail+.54*loose)+.47*(stoneGrain-.46)*exposedRock);
+      base=mix(base,mix(vec3(.25,.22,.18),vec3(.63,.58,.49),grit.r),chips*detail);
+
+      float relief=(stoneGrain-.46)*.015*exposedRock;
+      relief+=(grit.g-.5)*(.003*trail+.009*loose)+.008*chips;
+      relief+=(earth.g-.42)*.004*mud;
+      float roughness=mix(.92,.71,exposedRock);
+      roughness=mix(roughness,.88-.28*worn,trail);
+      roughness=mix(roughness,.27,wet);
+      roughness=clamp(roughness+.16*(grit.r-.5),.2,.98);
+      vec3 lit=shadeGround(base,p,N,relief,roughness,m.r,detail)*(1.-m.g*.41);
       lit=mix(lit,vec3(.93,.96,1.),snow*.22);
       lit=lit/(1.+max(vec3(0.),lit-.79)*.86);
       gl_FragColor=vec4(air(lit,p),1.);

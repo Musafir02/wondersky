@@ -16,6 +16,19 @@ export function eastPath(x, z) {
   return mask[(Math.floor(z + north) * 1024 + Math.floor(x)) * 4 + 3] / 255
 }
 
+function drawRoutes(ctx) {
+  drawAlpine(ctx)
+  for (const leg of eastLegs) {
+    ctx.beginPath()
+    for (let i=0; i<leg.length; i++) {
+      const [x,z,y] = leg[i]
+      if (!i || y === undefined || leg[i-1][2] === undefined || swimLeg(leg[i-1],leg[i])) ctx.moveTo(x,z)
+      else ctx.lineTo(x,z)
+    }
+    ctx.stroke()
+  }
+}
+
 export function gradePaths(field) {
   const routes = [climb, descent, ...eastLegs]
   // Use the closest segment once per sample, including the insides of bends.
@@ -61,18 +74,14 @@ export function gradePaths(field) {
   canvas.width = canvas.height = 1024
   const ctx = canvas.getContext('2d')
   ctx.translate(0, north)
-  ctx.strokeStyle = '#fff'
+  ctx.strokeStyle = '#000'
   ctx.lineWidth = 3.7
-  drawAlpine(ctx)
-  for (const leg of eastLegs) {
-    ctx.beginPath()
-    for (let i=0; i<leg.length; i++) {
-      const [x,z,y] = leg[i]
-      if (!i || y === undefined || leg[i-1][2] === undefined || swimLeg(leg[i-1],leg[i])) ctx.moveTo(x,z)
-      else ctx.lineTo(x,z)
-    }
-    ctx.stroke()
-  }
+  drawRoutes(ctx)
+  // Same red/alpha layout as the village roads, at one texel per metre.
+  ctx.globalCompositeOperation = 'source-atop'
+  ctx.strokeStyle = '#fff'
+  ctx.lineWidth = 1.35
+  drawRoutes(ctx)
   mask = ctx.getImageData(0, 0, 1024, 1024).data
   return mask
 }

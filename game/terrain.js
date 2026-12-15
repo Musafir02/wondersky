@@ -1,11 +1,42 @@
 import * as T from 'three'
-import { gorgeX, gorgeZ } from './gorge-terrain.js'
+import { gorgeX, gorgeZ, lip, streamCenter } from './gorge-terrain.js'
+import { waterLevel } from './alpine.js'
+
+// Sample the actual water planes, including the raised stream above the falls.
+function surfaceLevel(x, z) {
+  const localZ = z - gorgeZ
+  if (localZ >= -47 && localZ <= -1 && Math.abs(x - gorgeX - streamCenter(localZ)) <= 15) return lip
+  return waterLevel(x, z)
+}
+
+// Search a three-metre disk in order of distance, once when a tile is built.
+const bankOffsets = []
+for (let dz = -3; dz <= 3; dz++) {
+  for (let dx = -3; dx <= 3; dx++) {
+    const distance = Math.hypot(dx, dz)
+    if (distance > 0 && distance <= 3) bankOffsets.push({ dx, dz, distance })
+  }
+}
+bankOffsets.sort((a, b) => a.distance - b.distance)
+
+function moisture(x, z, y, height) {
+  const level = surfaceLevel(x, z)
+  const rise = y - level
+  if (rise >= 1.5) return 0
+  if (rise <= 0) return 1
+  for (const { dx, dz, distance } of bankOffsets) {
+    if (surfaceLevel(x + dx, z + dz) !== level) continue
+    if (height(x + dx, z + dz) <= level) return (1 - distance / 4) * (1 - rise / 1.5)
+  }
+  return 0
+}
 
 // Keep every border sample regardless of the interior spacing. Neighbours
 // can then switch detail independently, even on a near-vertical snow face.
 function patch(x, z, step, height) {
   const positions = [],
     normals = [],
+    dampness = [],
     indices = []
   const grid = new Map()
   function point(i, j) {
@@ -15,7 +46,9 @@ function patch(x, z, step, height) {
       b = z + j,
       index = positions.length / 3
     grid.set(key, index)
-    positions.push(a, height(a, b), b)
+    const y = height(a, b)
+    positions.push(a, y, b)
+    dampness.push(moisture(a, b, y, height))
     normals.push(height(a - 1, b) - height(a + 1, b), 2, height(a, b - 1) - height(a, b + 1))
     return index
   }
@@ -50,6 +83,7 @@ function patch(x, z, step, height) {
   const geom = new T.BufferGeometry()
   geom.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
   geom.setAttribute('normal', new T.Float32BufferAttribute(normals, 3))
+  geom.setAttribute('bankMoisture', new T.Float32BufferAttribute(dampness, 1))
   geom.setIndex(indices)
   geom.computeBoundingSphere()
   return geom
