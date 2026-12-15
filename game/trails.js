@@ -1,3 +1,4 @@
+import { temple, belfry, beach, inForest, inRuins } from './blackpine.js'
 import { descent, inBasin } from './alpine.js'
 import * as T from 'three'
 import { height } from '../src/world.js'
@@ -92,6 +93,24 @@ export const trails = [
     pitch: -.03,
     note: 'Survey the flag by the timber cabin. Follow teal posts south to Starter Valley.',
   },
+  {
+    name: 'Blackpine Forest',
+    zone: 'Blackpine Forest',
+    mustLand: true,
+    x: temple[0], z: temple[1],
+    entry: [306, 82, Math.PI / 2],
+    pitch: .39,
+    note: 'Climb the steps beyond the trestle to the temple flag. Take the south trail to the inlet.',
+  },
+  {
+    name: 'Flooded Ruins',
+    zone: 'Flooded Ruins',
+    mustLand: true,
+    x: belfry[0], z: belfry[1],
+    entry: [beach[0], beach[1], Math.PI],
+    pitch: .09,
+    note: 'Swim south under the arches. Reach the island flag by the bell tower, then walk west across the causeway.',
+  },
 ]
 const key = 'alder.survey.1'
 function loadProgress() {
@@ -125,7 +144,7 @@ export function survey(scene) {
       new T.MeshStandardMaterial({ color: visited.has(i) ? 0x55aba0 : 0xff721e, side: T.DoubleSide }),
     )
     flag.position.set(0.52, 3.31, 0)
-    if (point.zone === 'Glacial Basin') pole.rotation.y = -Math.PI / 2
+    if (point.zone === 'Glacial Basin' || point.zone === 'Blackpine Forest') pole.rotation.y = -Math.PI / 2
     pole.add(flag)
     scene.add(pole)
     poles.push(flag)
@@ -175,6 +194,8 @@ export function survey(scene) {
   }
 }
 export function biome(p) {
+  if (inRuins(p.x,p.z)) return 'Flooded Ruins'
+  if (inForest(p.x,p.z)) return 'Blackpine Forest'
   if (inBasin(p.x, p.z)) return 'Glacial Basin'
   if (inGorge(p.x, p.z)) return 'Waterfall Gorge'
   if (p.x >= aqueduct.x && p.x <= aqueduct.end && Math.abs(p.z - aqueduct.z) <= aqueduct.halfWidth) return 'Ancient Highlands'

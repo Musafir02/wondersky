@@ -107,6 +107,9 @@ export function water(renderer, game = false) {
       refl=mix(refl,(vec3(.44,.61,.71)+swell.z*.24)*lightTint,sea*.31);
       float glint=pow(max(0.,dot(reflect(-V,N),lightDirection())),1170.)*(1.-skyState.z);
       vec3 body=mix(vec3(.17,.38,.365),vec3(.047,.203,.26),smoothstep(.05,.64,depth));
+      float lagoon=1.-smoothstep(.86,1.3,length((q-vec2(310.,257.))/vec2(140.,89.)));
+      body=mix(body,mix(vec3(.35,.74,.57),vec3(.04,.38,.41),smoothstep(.08,.73,depth)),lagoon);
+      fres*=1.-.25*lagoon;
       if(p.y>100.){
         body=mix(vec3(.32,.84,.82),vec3(.017,.41,.51),smoothstep(.07,.9,depth));
         fres*=.47;
@@ -127,7 +130,7 @@ export function water(renderer, game = false) {
       result=mix(result,vec3(.79,.84,.82)*lightTint,foam*(.055+.87*sea));
       #ifdef HIKER
         result=mix(result,vec3(.78,.88,.92)*lightTint,rings*.25);
-        if(abs(p.x-23.)<45. && abs(p.z-56.)<18.)
+        if((abs(p.x-23.)<45. && abs(p.z-56.)<18.) || (p.x>173. && p.x<465. && p.z>30. && p.z<325.))
           result*=mix(vec3(.66,.75,.82),vec3(1.),sunshine(p));
         if(pool<32.){
           vec2 eddy=impact*.078+swell.xy*.098+vec2(.024,-.073)*clockTime;

@@ -1,3 +1,4 @@
+import { belfry } from './blackpine.js'
 import { lake, waterLevel } from './alpine.js'
 import { gorgeX, gorgeZ } from './gorge-terrain.js'
 
@@ -11,6 +12,7 @@ export function soundscape() {
     stepAt = 0,
     lastStep = 0,
     airborne = false,
+    atTower = false,
     skid
   const button = document.getElementById('sound')
   function sound(type, freq, gain) {
@@ -65,6 +67,23 @@ export function soundscape() {
     if (paused) return
     shower.level.setTargetAtTime(weather.rain * 0.09, now, 0.09)
     air.level.setTargetAtTime(0.11 + 0.14 * weather.cloud + 0.18 * player.wing, now, 0.18)
+    const distance = Math.hypot(player.x-belfry[0], player.z-belfry[1])
+    if (distance > 16) atTower = false
+    if (!atTower && player.grounded && distance < 4.2) {
+      atTower = true
+      // A low hum and inharmonic upper partials decay at different rates.
+      for (const [hz, amount, length] of [[174,.065,5],[348,.09,4],[415,.04,3],[522,.03,2],[703,.024,1.4]]) {
+        const tone = context.createOscillator()
+        const gain = context.createGain()
+        tone.frequency.value = hz
+        gain.gain.setValueAtTime(0,now)
+        gain.gain.linearRampToValueAtTime(amount,now+.023)
+        gain.gain.exponentialRampToValueAtTime(.0001,now+length)
+        tone.connect(gain).connect(master)
+        tone.start(now)
+        tone.stop(now+length)
+      }
+    }
     if (weather.thunder) {
       const thunder = sound('lowpass', 185, 0.01)
       thunder.node.start(now)

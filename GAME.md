@@ -6,9 +6,15 @@ Open the map with M to travel to Starter Valley (8) or Ancient Highlands (9). Cr
 
 ## Icefall loop
 
-Open the map and select **Start the Icefall loop**, or open `/?loop=1`. Cross the bridge east from Starter Valley and follow the amber posts and compass diamond uphill. At the Icefall Pass flag, continue east to the timber deck. Between the poles, press **G** or tap **Glide**. Release movement to fly straight over the lake. The glider folds on landing. If you fall short, swim east to the meadow. Approach the flag on foot beside the cabin to survey Glacial Basin (10). Follow teal posts downhill and cross the bridge west to finish in the village.
+Open the map and select **Start Icefall loop**, or open `/?loop=1`. Cross the bridge east from Starter Valley and follow the amber posts and compass diamond uphill. At the Icefall Pass flag, continue east to the timber deck. Between the poles, press **G** or tap **Glide**. Release movement to fly straight over the lake. The glider folds on landing. If you fall short, swim east to the meadow. Approach the flag on foot beside the cabin to survey Glacial Basin (10). Follow teal posts downhill and cross the bridge west to finish in the village.
 
 The guided hike starts at 14:30 in clear weather and slows the day cycle to keep the route visible. You can still change time and weather in the pause menu. Tracking another flag, travelling or returning to the riverbank ends guidance. Surveyed flags persist across restarts.
+
+## Blackpine loop
+
+Open **M → Start Blackpine loop** or launch `/?loop=2`. Cross the village bridge, turn southeast and follow red posts through Blackpine Forest. Cross the 80 m timber trestle and climb the temple stairs to flag 11. From the overlook, take the marked switchbacks down to the north beach. Swim south under the two archways to flag 12 on the bell tower island. With sound enabled the bell rings as you reach the flag. Follow the gold posts west across the 156 m stone causeway, along the shore and over the village bridge to complete the loop.
+
+Both guided loops can be replayed with flags already surveyed. You can switch loops from the map or use **Go to trailhead** for a shorter visit to either new flag.
 
 ## Play
 
@@ -45,7 +51,7 @@ The red Mixamo character is the default player. After importing a different mode
 
 Use **Track flag** for directions or **Go to trailhead** to start a short hike near a flag. The map marks your position in orange. The compass diamond points toward the selected flag even when it is behind you. Distances measure horizontal separation. Sprint for a faster climb.
 
-The game saves surveyed flags and your selected destination in browser storage if available. Free exploration starts at the riverbank. Clearing site data removes progress. Saving in local files depends on your browser. The pause menu lets you return to the riverbank or start a new survey after discovering all ten flags.
+The game saves surveyed flags and your selected destination in browser storage if available. Free exploration starts at the riverbank. Clearing site data removes progress. Saving in local files depends on your browser. The pause menu lets you return to the riverbank or start a new survey after discovering all twelve flags.
 
 ## Run from source
 
@@ -60,7 +66,7 @@ Open [localhost on port 3000](http://localhost:3000/). The source build uses the
 
 Run `npm test` for the physics checks, including 400 seeded runs on the actual terrain. These run without a server or browser.
 
-To test the routes with the dev server running, run `node tools/routes.mjs`. This drives the character to each goal, verifies the saved result, checks jumping and swimming, and captures ten trailheads under `checks/game/`. Set `CHROMIUM` to your Chromium executable if it is outside `/usr/bin/chromium`.
+To test the routes with the dev server running, run `node tools/routes.mjs`. This drives the character to each goal, verifies the saved result, checks jumping and swimming, and walks the Blackpine loop and captures twelve trailheads under `checks/game/`. Set `CHROMIUM` to your Chromium executable if it is outside `/usr/bin/chromium`.
 
 Run `node tools/motion.mjs` against the dev server for Mixamo, jumps, slides, sustained sprinting, a terrain mantle, a full day of weather and keyboard and touch paragliding. Run `node tools/character.mjs` for pose, lighting and water captures in `checks/character/`. Run `node tools/model-test.mjs` for a generated GLB joint test. After building the offline game, run `node tools/offline-test.mjs` for touch and save checks in Chromium with external requests disabled.
 

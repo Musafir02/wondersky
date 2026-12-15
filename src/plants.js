@@ -2,6 +2,7 @@ import * as T from 'three'
 import { scene, camera, shader, height, forest } from './world.js'
 import { mulberry32, hash32 } from './core.js'
 import { clearGorge, gorgeX, gorgeZ } from '../game/gorge-terrain.js'
+import { trestle, causeway } from '../game/blackpine.js'
 import { inMeadow } from '../game/alpine.js'
 import { pathAt, clearRegion } from '../game/regions.js'
 
@@ -157,6 +158,10 @@ export function plants(game = false) {
             seed = random(),
             scale = random()
           if (y < 0.45 + seed * 0.46 || (y > 81 && !inMeadow(a, b)) || Math.abs(height(a + 0.8, b) - y) > 0.5 || pathAt(a, b) > .25 + seed * .47) continue
+          if ((a >= trestle.start-1 && a <= trestle.end+1 && Math.abs(b-trestle.z)<2.6) ||
+              (a >= causeway.start-1 && a <= causeway.end+1 && Math.abs(b-causeway.z)<2.6) ||
+              (a > 319 && a < 353 && Math.abs(b-82)<3.6) ||
+              (a > 364 && a < 384 && Math.abs(b-82)<11)) continue
           if (Math.abs(a - gorgeX) < 65 && Math.abs(b - gorgeZ) < 90 &&
               (Math.abs(height(a, b + .8) - y) > .65 ||
               (Math.abs(a - gorgeX) < 14 && b < gorgeZ + 3) ||

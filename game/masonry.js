@@ -2,7 +2,7 @@ import * as T from 'three'
 import { scene, shader } from '../src/world.js'
 import { mulberry32 } from '../src/core.js'
 
-export const stone = 0, wood = 1, slate = 2, glass = 3, trim = 4, lime = 5, moss = 6
+export const stone = 0, wood = 1, slate = 2, glass = 3, trim = 4, lime = 5, moss = 6, gold = 7, coral = 8
 const { sin, cos, PI } = Math
 
 function surfaces() {
@@ -70,6 +70,7 @@ function surfaces() {
     }
     float sunlit=sunshine(p+.08*N);
     vec3 bounce=vec3(.21,.16,.105)*(1.-abs(N.y))*(1.-.56*skyState.z);
+    if(mat.x>6.5) color=(mat.x>7.5 ? vec3(1.15,.14,.064) : vec3(1.25,.81,.22))*(.85+grain*.42);
     vec3 lit=color*mat.y*(daylight(N,sunlit)+bounce)*(.9+.1*N.y);
     lit*=1.-.4*shade(p);
     if(mat.x>2.5 && mat.x<3.5)lit+=vec3(2.6,1.12,.23)*(1.-skyState.x);

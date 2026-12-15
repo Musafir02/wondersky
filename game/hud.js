@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { drawBlackpine, eastLegs, forestWalk, ruinsWalk, homeWalk, beach } from './blackpine.js'
 import { climb, descent, launch, lake, drawAlpine } from './alpine.js'
 import { camera, height } from '../src/world.js'
 import { trails, biome } from './trails.js'
@@ -93,6 +94,8 @@ function gorgeChart(image) {
   ctx.moveTo(launch[0], launch[1])
   ctx.lineTo(descent[0][0], descent[0][1])
   ctx.stroke()
+  ctx.setLineDash([])
+  drawBlackpine(ctx)
   return chart
 }
 
@@ -129,6 +132,8 @@ export async function setupHud(controls, survey, asset, climate) {
     [-4, -14],
     [-15, -11],
     [0, 0],
+    [4, -6],
+    [4, 6],
   ]
   function position(el, point) {
     el.style.left = ((point.x + 1024) * 100) / 2048 + '%'
@@ -166,17 +171,55 @@ export async function setupHud(controls, survey, asset, climate) {
   let leg = null
   let waypoint = 0
   const loop = get('loop')
-  function beginLoop() {
+  const blackpine = get('blackpine')
+  function beginLoop(firstLeg) {
     climate.startHike()
-    controls.travel(7, [climb[0][0], climb[0][1], Math.PI / 2])
-    leg = climb
+    controls.travel(7, [firstLeg[0][0], firstLeg[0][1], Math.PI / 2])
+    leg = firstLeg
     waypoint = 1
     refresh()
     close()
   }
-  loop.onclick = beginLoop
+  loop.onclick = () => beginLoop(climb)
+  blackpine.onclick = () => beginLoop(forestWalk)
+
+  function eastGuide() {
+    // Each leg ends at a required on-foot stop. Shortcuts can skip trail
+    // markers within a leg, but never the temple or island flag.
+    for (let i = waypoint + 1; i < leg.length; i++) {
+      const [x,z] = leg[i]
+      if (Math.hypot(player.x-x,player.z-z) < 7) waypoint = i
+    }
+    const [a,b] = leg[waypoint]
+    const last = waypoint === leg.length - 1
+    const distance = Math.hypot(player.x-a, player.z-b)
+    if (distance < (last ? 4.2 : 5) && (player.grounded || (!last && player.swim))) {
+      if (!last) waypoint++
+      else if (leg === homeWalk) {
+        leg = null
+        refresh()
+        notify('Blackpine loop complete', 'Back in Starter Valley')
+        return trails[survey.active]
+      } else {
+        leg = leg === forestWalk ? ruinsWalk : homeWalk
+        waypoint = 1
+      }
+    }
+    const [x,z,y] = leg[waypoint]
+    if (leg === forestWalk) {
+      objective('Red posts', x < 220 ? 'Find the trestle' : x <= 300 ? 'Cross the trestle' : 'Reach the temple flag')
+    } else if (leg === ruinsWalk) {
+      if (z <= beach[1]) objective('Red posts', 'Descend to the inlet')
+      else if (player.z < 242 || player.swim) objective('Flooded Ruins', 'Swim under the arches')
+      else objective('Bell tower', 'Reach the island flag')
+    } else {
+      objective('Gold posts', x >= 188 ? 'Cross the causeway' : 'Return to Starter Valley')
+    }
+    return {x,z,y}
+  }
   function guide() {
     if (!leg) return trails[survey.active]
+    if (eastLegs.includes(leg)) return eastGuide()
     // Rejoin the marked path after cutting a switchback or missing a post.
     if (leg === climb || waypoint > 0) {
       for (let i = waypoint + 1; i < leg.length; i++) {
@@ -232,7 +275,8 @@ export async function setupHud(controls, survey, asset, climate) {
   }
   let pauseOnUnlock = false
   function open(showMap) {
-    loop.textContent = leg ? 'Restart the Icefall loop' : 'Start the Icefall loop'
+    loop.textContent = leg === climb || leg === descent ? 'Restart Icefall loop' : 'Start Icefall loop'
+    blackpine.textContent = eastLegs.includes(leg) ? 'Restart Blackpine loop' : 'Start Blackpine loop'
     climate.showTime()
     controls.clear()
     paused = true
@@ -246,10 +290,11 @@ export async function setupHud(controls, survey, asset, climate) {
     get('help').textContent = finished
       ? 'You found all flags. Keep exploring or reset the survey.'
       : 'Visit the flags in any order. Click or swipe to look. Move with WASD or the stick. Hold X to walk or sneak. Hold Shift or tap the sprint button to sprint. C crouches or slides. Hold jump to leap higher. Move uphill to climb and jump to pull over ledges. Walk into deep water to swim.'
-    get('help').textContent += ' Start the Icefall loop from the trail map. Follow amber posts to the launch deck. Press G or tap Glide, then release movement to coast to the cabin. Follow teal posts home.'
+    get('help').textContent += ' Start the Icefall loop from the trail map. Follow amber posts to the launch deck. Press G or tap Glide, then release movement to coast to the cabin. Follow teal posts home. On the Blackpine loop, follow red posts to the temple, swim through the arches and follow gold posts home.'
     if (showMap) {
       position(playerPin, player)
-      choose(leg === climb ? 4 : leg === descent ? (waypoint ? 7 : 9) : Math.max(0, survey.active))
+      const eastTarget = [10,11,7][eastLegs.indexOf(leg)]
+      choose(eastTarget !== undefined ? eastTarget : leg === climb ? 4 : leg === descent ? (waypoint ? 7 : 9) : Math.max(0, survey.active))
     }
     if (!panel.open) panel.showModal()
     panel.scrollTop = 0
@@ -325,7 +370,8 @@ export async function setupHud(controls, survey, asset, climate) {
     if (p) {
       const angle = Math.atan2(p.x - player.x, player.z - p.z) - yaw
       bearing = Math.atan2(Math.sin(angle), Math.cos(angle)) * degrees
-      pin.set(p.x, height(p.x, p.z) + 3.8, p.z).project(camera)
+      const base = p.y ?? Math.max(0, height(p.x,p.z))
+      pin.set(p.x, base + 3.8, p.z).project(camera)
       if (pin.z < 1 && pin.z > 0 && Math.abs(pin.x) < 0.86 && pin.y < 0.55 && pin.y > -0.58) {
         marker.hidden = false
         marker.style.left = (1 + pin.x) * 50 + '%'
@@ -372,7 +418,9 @@ export async function setupHud(controls, survey, asset, climate) {
     arrow.style.transform = `rotate(${yaw}rad)`
   }
   refresh()
-  if (new URLSearchParams(location.search).get('loop') === '1') beginLoop()
+  const start = new URLSearchParams(location.search).get('loop')
+  if (start === '1') beginLoop(climb)
+  if (start === '2') beginLoop(forestWalk)
   return {
     get hiking() { return leg !== null },
     paint,

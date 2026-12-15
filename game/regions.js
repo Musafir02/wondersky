@@ -1,4 +1,6 @@
-import { alpinePath, inMeadow } from './alpine.js'
+import { clearEast, plantBlackpine } from './blackpine.js'
+import { eastPath } from './east-paths.js'
+import { inMeadow } from './alpine.js'
 import { clamp, lerp, mulberry32 } from '../src/core.js'
 
 const { abs, hypot, sin, cos } = Math
@@ -129,14 +131,14 @@ export function sculptRegions(field) {
 }
 
 export function pathAt(x, z) {
-  if (x > 51) return alpinePath(x, z)
+  if (x > 51) return eastPath(x, z)
   if (!pathMask || x < -448 || x >= 64 || z < -128 || z >= 128) return 0
   return pathMask[(Math.floor(x * 2 + 896) + Math.floor(z * 2 + 256) * width) * 4 + 3] / 255
 }
 
 export function clearRegion(x, z) {
-  if (x > 51) return inMeadow(x, z) || alpinePath(x, z) > 0 ||
-    alpinePath(x-2, z) > 0 || alpinePath(x+2, z) > 0 || alpinePath(x, z-2) > 0 || alpinePath(x, z+2) > 0
+  if (x > 51) return clearEast(x,z) || inMeadow(x, z) || eastPath(x, z) > 0 ||
+    eastPath(x-2, z) > 0 || eastPath(x+2, z) > 0 || eastPath(x, z-2) > 0 || eastPath(x, z+2) > 0
   if (x < -448 || x > 64 || z < -128 || z > 128) return false
   if (hypot(x - hillX, z - hillZ) < 39 ||
       (x > aqueduct.x - 8 && x < aqueduct.end + 5 && abs(z - aqueduct.z) < 5)) return true
@@ -145,7 +147,7 @@ export function clearRegion(x, z) {
     pathAt(x, z - 2) > 0 || pathAt(x, z + 2) > 0
 }
 
-export function regionalForest(forest) {
+export function regionalForest(forest, height) {
   const random = mulberry32(1550)
   const planted = []
   for (const [x, z, count, h] of [
@@ -165,9 +167,10 @@ export function regionalForest(forest) {
     const r = 22 + random() * 11
     const x = 786 + r * cos(angle), z = -664 + r * sin(angle)
     if (x < 757 || Math.abs(z + 664) < 12 || hypot(x - 794, z + 674) < 13 ||
-          alpinePath(x, z) || alpinePath(x-3, z) || alpinePath(x+3, z)) continue
+          eastPath(x, z) || eastPath(x-3, z) || eastPath(x+3, z)) continue
     planted.push(x, z, 4 + random() * 11, random())
   }
+  plantBlackpine(planted, height, clearRegion)
   const trees = new Float32Array(forest.length + planted.length)
   trees.set(planted)
   let k = planted.length

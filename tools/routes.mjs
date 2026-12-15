@@ -163,6 +163,44 @@ try {
     for (let j = 0; j < 5200 && p.x < descent[0][0] - 2; j++) game.step(1 / 60)
     game.clear()
     if (!p.grounded || p.x < descent[0][0] - 3) throw Error('Cannot swim to the cabin')
+    // Walk the entire east loop, including both bridges, without travelling
+    // between flags. Steer using the same inputs as a keyboard player.
+    const { eastLegs, trestle, causeway } = await import('/game/blackpine.js')
+    route.restart()
+    document.querySelector('#map').click()
+    document.querySelector('#blackpine').click()
+    let ticks = 0, swam = false
+    function stride() {
+      game.step(1/60)
+      ticks++
+      swam ||= p.swim
+      const found = route.tick(p, ticks/60)
+      if (found) test.hud.announce(found)
+      if (ticks%6 === 0) test.hud.paint()
+      for (const {start, end, z, y} of [trestle,causeway]) {
+        if (p.x > start+1 && p.x < end-1 && Math.abs(p.z-z)<2 && Math.abs(p.y-y)>.18)
+          throw Error('Uneven crossing at ' + [p.x,p.y,p.z])
+      }
+    }
+    for (const path of eastLegs) {
+      for (const [x,z] of path.slice(1)) {
+        key('ShiftLeft')
+        for (let j=0; Math.hypot(x-p.x,z-p.z)>1.85; j++) {
+          if (j>2400) throw Error('Blackpine loop blocked at ' + [p.x,p.y,p.z])
+          const bearing = Math.atan2(x-p.x,p.z-z)-game.yaw
+          const delta = Math.atan2(Math.sin(bearing), Math.cos(bearing))
+          key('ArrowLeft', delta < -.016)
+          key('ArrowRight', delta > .016)
+          key('KeyW', Math.abs(delta) < .45)
+          stride()
+        }
+        game.clear()
+        for (let j=0; j<46; j++) stride()
+      }
+    }
+    if (!swam || !route.visited.has(10) || !route.visited.has(11) || test.hud.hiking ||
+        !document.querySelector('#toast').textContent.includes('Blackpine loop complete'))
+      throw Error('Incomplete Blackpine loop')
     route.restart()
     game.travel(0)
     key('KeyD')
