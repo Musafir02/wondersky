@@ -128,8 +128,14 @@ export function atmosphere(compact) {
   const blue = new T.Color(0x91baff)
   const warm = new T.Color(0xffac73)
   const white = new T.Color(0xfff4de)
-  function update(time, dt) {
-    hour = (hour + dt * 24 / daySeconds) % 24
+  function startHike() {
+    hour = 14.5
+    showTime()
+    picker.value = 'clear'
+    picker.onchange()
+  }
+  function update(time, dt, hiking = false) {
+    hour = (hour + dt * 24 / daySeconds * (hiking ? .12 : 1)) % 24
     const mode = picker.value === 'auto' ? forecast[Math.floor(time / 70) % forecast.length] : picker.value
     const target = weather[mode]
     for (const field of Object.keys(target)) {
@@ -182,5 +188,5 @@ export function atmosphere(compact) {
     snow(state.snow, 0.65 + 0.35 * day + flash)
     return state
   }
-  return { update, showTime }
+  return { update, showTime, startHike }
 }

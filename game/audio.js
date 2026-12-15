@@ -1,3 +1,4 @@
+import { lake, waterLevel } from './alpine.js'
 import { gorgeX, gorgeZ } from './gorge-terrain.js'
 
 export function soundscape() {
@@ -56,7 +57,9 @@ export function soundscape() {
     const falls = Math.hypot(player.x - gorgeX, player.z - gorgeZ - 10, player.y * .5)
     const spray = Math.max(0, 1 - falls / 115) ** 2
     water.filter.frequency.value = 890 - spray * 490
-    water.level.value = .54 * spray +
+    const shore = Math.hypot((player.x - lake.x) / lake.rx, (player.z - lake.z) / lake.rz)
+    const lapping = Math.max(0, 1 - 2 * Math.abs(shore - 1) - Math.abs(player.y - lake.level) / 30)
+    water.level.value = .54 * spray + .1 * lapping +
       0.13 * Math.max(0, Math.min(1, (51 - river) / 42, (270 + player.z) / 25), player.z > 210 ? 0.86 : 0)
     skid.level.setTargetAtTime(player.sliding && player.grounded ? 0.018 * player.speed : 0, now, 0.035)
     if (paused) return
@@ -83,7 +86,7 @@ export function soundscape() {
         (player.swim ? time < stepAt : !contact))
     )
       return
-    const wet = player.y < 0.04
+    const wet = player.y < waterLevel(player.x, player.z) + 0.04
     const foot = sound(
       'bandpass',
       wet ? 1280 : landed ? 215 : 350 + Math.random() * 180,

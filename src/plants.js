@@ -2,6 +2,7 @@ import * as T from 'three'
 import { scene, camera, shader, height, forest } from './world.js'
 import { mulberry32, hash32 } from './core.js'
 import { clearGorge, gorgeX, gorgeZ } from '../game/gorge-terrain.js'
+import { inMeadow } from '../game/alpine.js'
 import { pathAt, clearRegion } from '../game/regions.js'
 
 function cards(data, grass, game) {
@@ -155,7 +156,7 @@ export function plants(game = false) {
           const y = height(a, b),
             seed = random(),
             scale = random()
-          if (y < 0.45 + seed * 0.46 || y > 81 || Math.abs(height(a + 0.8, b) - y) > 0.5 || pathAt(a, b) > .25 + seed * .47) continue
+          if (y < 0.45 + seed * 0.46 || (y > 81 && !inMeadow(a, b)) || Math.abs(height(a + 0.8, b) - y) > 0.5 || pathAt(a, b) > .25 + seed * .47) continue
           if (Math.abs(a - gorgeX) < 65 && Math.abs(b - gorgeZ) < 90 &&
               (Math.abs(height(a, b + .8) - y) > .65 ||
               (Math.abs(a - gorgeX) < 14 && b < gorgeZ + 3) ||

@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { sculptAlpine, lake } from '../game/alpine.js'
 import { clamp, lerp } from './core.js'
 import { sculptRegions, clearRegion, regionalForest } from '../game/regions.js'
 import { sculptGorge, clearGorge, inGorge, gorgeX, gorgeZ, lip } from '../game/gorge-terrain.js'
@@ -48,6 +49,11 @@ export async function load(asset = (name) => '/maps/' + name) {
   heightField = new Int16Array(terrain)
   sculptGorge(heightField)
   const paths = sculptRegions(heightField)
+  const alpine = new T.DataTexture(sculptAlpine(heightField), 1024, 1024)
+  alpine.magFilter = T.LinearFilter
+  alpine.minFilter = T.LinearMipmapLinearFilter
+  alpine.generateMipmaps = alpine.needsUpdate = true
+  uniforms.alpinePaths = { value: alpine }
   const pathsMap = new T.DataTexture(paths.data, paths.width, paths.depth)
   pathsMap.magFilter = T.LinearFilter
   pathsMap.minFilter = T.LinearMipmapLinearFilter
@@ -57,7 +63,7 @@ export async function load(asset = (name) => '/maps/' + name) {
   let count = 0
   for (let i = 0; i < forest.length; i += 4) {
     const x = forest[i], z = forest[i + 1]
-    if (clearRegion(x, z) || clearGorge(x, z) || (inGorge(x, z) && height(x, z) < 0)) continue
+    if ((x > 495 && x < 947 && z < -527 && z > -895) || clearRegion(x, z) || clearGorge(x, z) || (inGorge(x, z) && height(x, z) < 0)) continue
     forest.copyWithin(count, i, i + 4)
     count += 4
   }
@@ -156,9 +162,9 @@ export function terrain(build) {
     }`,
     `
     varying vec3 p,n;
-    uniform sampler2D paths;
+    uniform sampler2D paths,alpinePaths;
     void main(){
-      if(mirrorPass>.5 && p.y<0.) discard;
+      if(mirrorPass>.5 && p.y<(cameraPosition.x>380. && cameraPosition.z< -390. ? ${lake.level}. : 0.)) discard;
       vec3 N=normalize(n);
       vec2 q=p.xz;
       vec3 m=land(q);
@@ -193,10 +199,18 @@ export function terrain(build) {
       #ifdef PLAYER
         vec2 pathUV=(q+vec2(448.,128.))/vec2(512.,256.);
         float path=texture2D(paths,pathUV+.002*(earth.rg-.4)).a;
+        if(q.x>51.){
+          vec2 uv=(q+vec2(0.,896.)+(earth.rg-.4)*1.6)/1024.;
+          path=max(path,texture2D(alpinePaths,uv).a);
+        }
+        float lawn=1.-smoothstep(32.,50.,length((q-vec2(786.,-664.))*vec2(1.,.92))+grain*6.);
+        base=mix(base,turf*vec3(1.12,1.32,.87),lawn);
+        snow*=1.-lawn;
         float area=1.-smoothstep(.85,1.,length((q-vec2(-306.,-24.))/vec2(116.,96.)));
         float village=1.-smoothstep(.6,1.,length((q-vec2(-36.,52.))/vec2(95.,88.)));
         base*=mix(vec3(1.),vec3(1.05,1.28,.86),max(area,village)*(1.-cliff));
         base=mix(base,mix(gravel*vec3(1.21,.98,.78),earth,.27),smoothstep(.18,.97,path+.36*(grain-.45))*smoothstep(.24,1.,p.y));
+        if(q.x>51. && p.y>82.)base=mix(base,mix(rock,vec3(.39,.31,.24),.54)*(.86+grain*.33),path*.86);
         m.r*=sunshine(p+N*.17)*(1.-shade(p));
       #endif
       vec3 lit=base*daylight(N,m.r)*(1.-m.g*.41);

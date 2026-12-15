@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { waterLevel } from './alpine.js'
 import { gorgeX, gorgeZ } from './gorge-terrain.js'
 
 const { clamp, damp, lerp } = T.MathUtils
@@ -234,9 +235,10 @@ export async function loadMixamo(url, uniforms) {
   const hands = ['Left', 'Right'].map(side => root.getObjectByName('mixamorig' + side + 'Hand'))
   let water = 0
   function animate(p, dt, grade, ahead) {
-    const step = play(p, dt, grade, ahead)
+    const level = waterLevel(p.x, p.z)
+    const step = play(p, dt, grade, ahead - level)
     water = damp(water, p.swim ? 1 : 0, 12, dt)
-    root.position.y = p.swim || p.air ? 0 : water * Math.max(0, -.18 - p.y)
+    root.position.y = p.swim || p.air ? 0 : water * Math.max(0, level - .18 - p.y)
     const down = root.userData.motion === 'Climbing Down Wall'
     const wall = down || root.userData.motion === 'Climbing Up Wall'
     const target = wall ? Math.PI / 2 - Math.atan(Math.abs(grade)) : 0
@@ -245,7 +247,7 @@ export async function loadMixamo(url, uniforms) {
     const nearFalls = Math.abs(p.x - gorgeX) < 13 && p.y < 5
     const spray = nearFalls && p.z > gorgeZ && p.z < gorgeZ + 16
     shelter.value = nearFalls && p.z > gorgeZ - 22 ? T.MathUtils.smoothstep(gorgeZ - p.z, 0, 5) : 0
-    const soaked = p.y < 0 || spray
+    const soaked = p.y < level || spray
     wet.value = damp(wet.value, soaked ? 1 : (p.rain || 0) * (1 - shelter.value), soaked ? 8 : .4, dt)
     return step
   }

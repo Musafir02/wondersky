@@ -1,5 +1,6 @@
 import { loadModel } from './model.js'
 import { loadMixamo } from './mixamo.js'
+import { waterLevel } from './alpine.js'
 import * as T from 'three'
 import { clamp } from '../src/core.js'
 import { height, uniforms } from '../src/world.js'
@@ -202,7 +203,7 @@ export async function makeHiker(scene, url) {
     lean = T.MathUtils.damp(lean, clamp(Math.atan(grade) * clamp(speed / 2, 0, 1), -0.5, 0.5), 8, dt)
     // As the swimmer stands up in the shallows, ease the hips back
     // down to the riverbed at the same rate as the stroke fades out.
-    avatar.position.set(x, swim || lift > 0 ? y : y + water * Math.max(0, -0.18 - y), z)
+    avatar.position.set(x, swim || lift > 0 ? y : y + water * Math.max(0, waterLevel(x, z) - .18 - y), z)
     avatar.rotation.y = -heading
     avatar.rotation.z = -0.29 * bank * wing
     pace = T.MathUtils.damp(pace, Math.min(1, speed / 0.98), 13, dt)

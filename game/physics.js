@@ -179,9 +179,9 @@ function climb(p, env, h) {
   }
 }
 
-function vertical(p, ground, hold, h) {
-  const deep = ground < (p.swim ? -0.83 : -1.04)
-  if (deep && (p.swim || p.y <= 0.04)) {
+function vertical(p, ground, hold, h, level) {
+  const deep = ground - level < (p.swim ? -0.83 : -1.04)
+  if (deep && (p.swim || p.y <= level + 0.04)) {
     if (!p.swim) {
       p.vy = Math.max(-11, p.vy)
       p.low = p.sliding = p.air = p.gliding = false
@@ -190,7 +190,7 @@ function vertical(p, ground, hold, h) {
       p.grace = 0
     }
     // Buoyancy and viscous drag absorb the downward velocity on entry.
-    p.vy += (-53 * (p.y + 0.18) - 9.5 * p.vy) * h
+    p.vy += (-53 * (p.y - level + 0.18) - 9.5 * p.vy) * h
     p.y = Math.max(ground + 0.05, p.y + p.vy * h)
     p.lift = 0
     return
@@ -214,7 +214,7 @@ function vertical(p, ground, hold, h) {
     if (p.gliding) {
       p.vy = damp(p.vy, -1.65 - Math.abs(p.bank) * 0.85, 2.8, h)
       p.y += h * p.vy
-      if (p.y <= 0) p.gliding = false
+      if (p.y <= level) p.gliding = false
     } else {
       p.y += h * (p.vy - 0.5 * gravity * h)
       p.vy = Math.max(-32, p.vy - gravity * h)
@@ -283,7 +283,7 @@ function integrate(p, input, env, h) {
     }
     p.x = mx
     p.z = mz
-    vertical(p, height(mx, mz), hold, h)
+    vertical(p, height(mx, mz), hold, h, env.waterLevel?.(mx, mz) ?? 0)
   }
   p.grounded = !p.air && !p.swim && !p.climb
   if (!p.grounded) p.scramble = damp(p.scramble, 0, 22, h)

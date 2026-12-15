@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { scene, camera, shader, uniforms, heightField } from './world.js'
+import { lake as basin, waterLevel } from '../game/alpine.js'
 import { gorgeX, gorgeZ } from '../game/gorge-terrain.js'
 import { lerp, mulberry32 } from './core.js'
 
@@ -38,8 +39,10 @@ export function water(renderer, game = false) {
   const mirror = new T.WebGLRenderTarget(game ? 640 : 1024, game ? 360 : 576)
   uniforms.reflection = { value: mirror.texture }
   const depths = new Uint8Array(heightField.length)
-  for (let i = 0; i < depths.length; i++)
-    depths[i] = Math.min(255, Math.max(0, 25 - heightField[i] * 0.54))
+  for (let i = 0; i < depths.length; i++) {
+    const level = waterLevel(i % 2049 - 1024, Math.floor(i / 2049) - 1024)
+    depths[i] = Math.min(255, Math.max(0, 25 + (level * 64 - heightField[i]) * .54))
+  }
   const bed = new T.DataTexture(depths, 2049, 2049, T.RedFormat)
   bed.minFilter = bed.magFilter = T.LinearFilter
   bed.needsUpdate = true
@@ -51,7 +54,7 @@ export function water(renderer, game = false) {
     void main(){
       p=position;
       float sea=smoothstep(201.,329.,p.z);
-      p.y=sea*(.14*sin(p.z*.93+clockTime*1.54+sin(p.x*.39))+
+      p.y+=sea*(.14*sin(p.z*.93+clockTime*1.54+sin(p.x*.39))+
           .077*sin(dot(p.xz,vec2(.44,.68))+clockTime*1.85));
       screen=projectionMatrix*viewMatrix*vec4(p,1.);
       gl_Position=screen;
@@ -66,7 +69,7 @@ export function water(renderer, game = false) {
     void main(){
       vec2 q=p.xz;
       float sea=smoothstep(180.,308.,p.z);
-      float depth=max(0.,texture2D(bed,.5+q/2049.).r-.098+p.y*.135);
+      float depth=max(0.,texture2D(bed,.5+q/2049.).r-.098+(p.y>100.?0.:p.y*.135));
       vec2 flow=vec2(-.004,.027)*clockTime;
       vec2 a=texture2D(waveMap,q*.083-flow).xy-.5;
       vec2 b=texture2D(waveMap,q.yx*.167+flow*.72).yx-.5;
@@ -104,6 +107,10 @@ export function water(renderer, game = false) {
       refl=mix(refl,(vec3(.44,.61,.71)+swell.z*.24)*lightTint,sea*.31);
       float glint=pow(max(0.,dot(reflect(-V,N),lightDirection())),1170.)*(1.-skyState.z);
       vec3 body=mix(vec3(.17,.38,.365),vec3(.047,.203,.26),smoothstep(.05,.64,depth));
+      if(p.y>100.){
+        body=mix(vec3(.32,.84,.82),vec3(.017,.41,.51),smoothstep(.07,.9,depth));
+        fres*=.47;
+      }
       body*=.82+.22*land(q).r+.24*swell.z;
       vec3 result=mix(body*lightTint,refl,.22+.72*fres)+glint*lightTint*vec3(1.,.93,.68);
       float line=depth+.12*swell.z+.06*a.x+.03*sin(clockTime*1.75+p.x*.4);
@@ -138,7 +145,7 @@ export function water(renderer, game = false) {
         }
       #endif
       float dist=distance(cameraPosition,p);
-      result=mix(result,hazeColor,max(fogAmount(dist,0.),smoothstep(160.,2100.,dist)));
+      result=mix(result,hazeColor,max(fogAmount(dist,p.y),smoothstep(160.,2100.,dist)));
       gl_FragColor=vec4(result,mix(.55,1.,smoothstep(0.,.117,depth)));
     }`,
     { transparent: true, defines: game ? { HIKER: 1 } : {} },
@@ -152,18 +159,24 @@ export function water(renderer, game = false) {
   }
   scene.add(lake)
   if (game) lake.renderOrder = 10
+  const sheet = new T.PlaneGeometry(244, 216).rotateX(-Math.PI / 2)
+  sheet.translate(basin.x, basin.level, basin.z)
+  const tarn = new T.Mesh(sheet, material)
+  tarn.renderOrder = 10
+  scene.add(tarn)
   const reverse = camera.clone()
   return function reflect() {
     reverse.copy(camera)
-    reverse.position.y *= -1
+    const alpine = camera.position.x > 380 && camera.position.z < -390
+    reverse.position.y = (alpine ? 2 * basin.level : 0) - camera.position.y
     reverse.rotation.x *= -1
     reverse.layers.disable(1)
     uniforms.mirrorPass.value = 1
-    lake.visible = false
+    lake.visible = tarn.visible = false
     renderer.setRenderTarget(mirror)
     renderer.render(scene, reverse)
     renderer.setRenderTarget(null)
-    lake.visible = true
+    lake.visible = tarn.visible = true
     uniforms.mirrorPass.value = 0
   }
 }

@@ -1,3 +1,4 @@
+import { descent, inBasin } from './alpine.js'
 import * as T from 'three'
 import { height } from '../src/world.js'
 import { gorgeX, gorgeZ, inGorge } from './gorge-terrain.js'
@@ -43,7 +44,7 @@ export const trails = [
     z: -664,
     entry: [483, -631, -0.94],
     pitch: -.12,
-    note: 'Launch from the trailhead with G or Glide, or cross the snowfield on foot.',
+    note: 'From the flag, follow amber posts east to the launch poles above Glacial Basin.',
   },
   {
     name: 'Saltwind Point',
@@ -81,6 +82,16 @@ export const trails = [
     pitch: .46,
     note: 'Climb the main stairs to the abbey or turn right at the gap in the railing to cross the aqueduct.',
   },
+  {
+    name: 'Glacial Basin',
+    zone: 'Glacial Basin',
+    mustLand: true,
+    x: descent[0][0],
+    z: descent[0][1],
+    entry: [756, -664, Math.PI / 2],
+    pitch: -.03,
+    note: 'Survey the flag by the timber cabin. Follow teal posts south to Starter Valley.',
+  },
 ]
 const key = 'alder.survey.1'
 function loadProgress() {
@@ -114,6 +125,7 @@ export function survey(scene) {
       new T.MeshStandardMaterial({ color: visited.has(i) ? 0x55aba0 : 0xff721e, side: T.DoubleSide }),
     )
     flag.position.set(0.52, 3.31, 0)
+    if (point.zone === 'Glacial Basin') pole.rotation.y = -Math.PI / 2
     pole.add(flag)
     scene.add(pole)
     poles.push(flag)
@@ -132,6 +144,7 @@ export function survey(scene) {
         vertices.setZ(k, offset * 0.14 * Math.sin(offset * 7 - time * 4 + i))
       }
       vertices.needsUpdate = true
+      if (point.mustLand && !player.grounded) return
       if (visited.has(i) || player.lift > 4.2 || Math.hypot(point.x - player.x, point.z - player.z) > 4.2) return
       visited.add(i)
       collected.push(point)
@@ -162,6 +175,7 @@ export function survey(scene) {
   }
 }
 export function biome(p) {
+  if (inBasin(p.x, p.z)) return 'Glacial Basin'
   if (inGorge(p.x, p.z)) return 'Waterfall Gorge'
   if (p.x >= aqueduct.x && p.x <= aqueduct.end && Math.abs(p.z - aqueduct.z) <= aqueduct.halfWidth) return 'Ancient Highlands'
   if (p.x > -6 && p.x < 51 && Math.abs(p.z - 56) < 2.4 && p.y > 1) return 'Starter Valley'
