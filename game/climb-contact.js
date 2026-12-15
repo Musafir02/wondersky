@@ -38,19 +38,21 @@ function fitLimb({ upper, lower, end, tip, radius }, surface) {
     point.y = Math.max(point.y, surface(point.x, point.z) + gap * .65)
   }
 
-  function findHold(wall, reach, minReach, advance) {
-    nextPad.copy(pad).addScaledVector(advance, .8)
-    nextBase.copy(base).add(advance)
-    // Project toward the face along its normal, then look around that point
-    // for the nearest hold the bent limb can reach.
+  function projectToFace(point, wall) {
     let lo = -1.35, hi = 1.35
     for (let i = 0; i < 12; i++) {
       const distance = (lo + hi) * .5
-      trial.copy(nextPad).addScaledVector(wall, distance)
+      trial.copy(point).addScaledVector(wall, distance)
       if (trial.y > surface(trial.x, trial.z)) hi = distance
       else lo = distance
     }
-    trial.copy(nextPad).addScaledVector(wall, hi)
+    trial.copy(point).addScaledVector(wall, hi)
+  }
+
+  function findHold(wall, reach, minReach, advance) {
+    nextPad.copy(pad).addScaledVector(advance, .8)
+    nextBase.copy(base).add(advance)
+    projectToFace(nextPad, wall)
     let score = Infinity
     for (let x = -3; x <= 3; x++) {
       for (let z = -3; z <= 3; z++) {
@@ -87,7 +89,7 @@ function fitLimb({ upper, lower, end, tip, radius }, surface) {
       planted = false
       swing = 1
     },
-    fit(wall, advance, dt, weight, partnerSwinging) {
+    fit(wall, advance, dt, weight, partnerSwinging, release) {
       upper.getWorldPosition(base)
       lower.getWorldPosition(joint)
       end.getWorldPosition(animated)
@@ -105,28 +107,38 @@ function fitLimb({ upper, lower, end, tip, radius }, surface) {
       const reach = a + b - Math.min(.012, Math.min(a, b) * .1)
       const sourceAngle = Math.acos(clamp((a * a + b * b - animatedReach ** 2) / (2 * a * b), -1, 1))
       const minReach = Math.sqrt(a * a + b * b - 2 * a * b * Math.cos(Math.max(.52, sourceAngle - .36)))
-      if (!planted) {
-        findHold(wall, reach, minReach, advance)
-        hold.copy(goal)
-        planted = true
-      }
-      pointOnRock(candidate, hold.x, hold.z)
-      const extension = target.copy(candidate).sub(tipOffset).distanceTo(base)
-      if (swing >= 1 && (extension > reach * 1.03 ||
-          (!partnerSwinging && (extension > reach * .94 || candidate.distanceToSquared(pad) > .19)))) {
-        findHold(wall, reach, minReach, advance)
-        if (hold.distanceToSquared(goal) > .075 ** 2) {
-          from.copy(hold)
-          swing = 0
+      if (release !== undefined) {
+        // Follow the recorded reach across the face. Only close the gap
+        // normal to the rock during support, easing off as the limb lifts.
+        projectToFace(pad, wall)
+        pointOnRock(candidate, trial.x, trial.z)
+        weight *= 1 - release
+        planted = false
+        swing = 1
+      } else {
+        if (!planted) {
+          findHold(wall, reach, minReach, advance)
+          hold.copy(goal)
+          planted = true
         }
+        pointOnRock(candidate, hold.x, hold.z)
+        const extension = target.copy(candidate).sub(tipOffset).distanceTo(base)
+        if (swing >= 1 && (extension > reach * 1.03 ||
+            (!partnerSwinging && (extension > reach * .94 || candidate.distanceToSquared(pad) > .19)))) {
+          findHold(wall, reach, minReach, advance)
+          if (hold.distanceToSquared(goal) > .075 ** 2) {
+            from.copy(hold)
+            swing = 0
+          }
+        }
+        let lift = 0
+        if (swing < 1) {
+          swing = Math.min(1, swing + dt / MathUtils.lerp(.16, .09, smoothstep(advance.length(), .12, .5)))
+          hold.lerpVectors(from, goal, smoothstep(swing, 0, 1))
+          lift = .085 * Math.sin(Math.PI * swing)
+        }
+        pointOnRock(candidate, hold.x, hold.z, radius + lift)
       }
-      let lift = 0
-      if (swing < 1) {
-        swing = Math.min(1, swing + dt / MathUtils.lerp(.16, .09, smoothstep(advance.length(), .12, .5)))
-        hold.lerpVectors(from, goal, smoothstep(swing, 0, 1))
-        lift = .085 * Math.sin(Math.PI * swing)
-      }
-      pointOnRock(candidate, hold.x, hold.z, radius + lift)
       end.getWorldQuaternion(rotation)
       if (tipOffset.lengthSq() > 1e-6) {
         // Brace the palm or sole along the face so the wrist and toe follow
@@ -200,6 +212,10 @@ function fitLimb({ upper, lower, end, tip, radius }, surface) {
   }
 }
 
+// Release and replant frames in the 60-frame uphill take, ordered by
+// left hand, left foot, right hand, right foot. Descent retraces the holds.
+const reaches = [[0, 19], [26, 53], [37, 54], [1, 21]]
+
 export function climbContact(height, probes, chains) {
   // Close terrain tiles render these same two triangles per height sample.
   const surface = rockSurface(height)
@@ -214,7 +230,7 @@ export function climbContact(height, probes, chains) {
     limbs.forEach(limb => limb.restore())
   }
 
-  function adjust(avatar, player, climbing, deck, dt) {
+  function adjust(avatar, player, climbing, deck, dt, wallFrame) {
     const { x, y, z, grounded, climb } = player
     position.set(x, y, z)
     const reset = deck || (!grounded && !climb) || previous.distanceToSquared(position) > 9
@@ -255,7 +271,12 @@ export function climbContact(height, probes, chains) {
         // Chains are ordered hand, foot for each side. Prefer keeping
         // the other hand or foot planted during the reach.
         const opposite = (i + 2) % limbs.length
-        swinging[i] = limb.fit(normal, advance, dt, smoothstep(weight, 0, 1), swinging[opposite])
+        let release
+        if (wallFrame !== undefined) {
+          const [start, end] = reaches[i]
+          release = smoothstep(wallFrame, start, start + 5) * (1 - smoothstep(wallFrame, end - 5, end))
+        }
+        swinging[i] = limb.fit(normal, advance, dt, smoothstep(weight, 0, 1), swinging[opposite], release)
       })
     } else {
       avatar.position.add(offset)

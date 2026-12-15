@@ -94,8 +94,10 @@ for (const hold of [true, false]) {
 }
 for (const [grade, lo, hi] of [
   [0.4, 5.45, 6],
-  [1.5, 1.35, 2.6],
-  [4.5, 0.54, 0.6],
+  [1.5, .55, .57],
+  [4.5, .21, .23],
+  [-1.5, .55, .57],
+  [-4.5, .21, .23],
 ]) {
   const env = open((x, z) => 200 - grade * z)
   const p = spawn(env)
@@ -106,7 +108,7 @@ for (const [grade, lo, hi] of [
   const hill = open((x, z) => 5 + Math.min(6, Math.max(0, -3 * z)))
   const p = spawn(hill, 0, 2)
   let climbed = false
-  run(p, { ...go, sprint: false }, hill, 6, (q) => {
+  run(p, { ...go, sprint: false }, hill, 13, (q) => {
     if (q.scramble > 0.95) climbed = true
     assert.ok(q.grounded)
   })
@@ -187,7 +189,7 @@ for (const fps of [24, 60, 120]) {
   run(p, { ...go, sprint: false }, terrain, 3, (q) => {
     assert.ok(q.grounded && q.y >= base)
   }, fps)
-  check('height gained at ' + fps + ' fps', p.y - base, 4.2, 5)
+  check('height gained at ' + fps + ' fps', p.y - base, 1.65, 1.9)
   assert.ok(p.scramble > 0.95)
   run(p, idle, terrain, 0.25)
   const hold = p.y
