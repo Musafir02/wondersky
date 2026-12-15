@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { scene, camera, shader, height, forest } from './world.js'
 import { mulberry32, hash32 } from './core.js'
+import { clearGorge, gorgeX, gorgeZ } from '../game/gorge-terrain.js'
 
 function cards(data, grass, game) {
   const geom = new T.InstancedBufferGeometry().copy(new T.PlaneGeometry(1, 1))
@@ -151,6 +152,10 @@ export function plants(game = false) {
             seed = random(),
             scale = random()
           if (y < 0.45 + seed * 0.46 || y > 81 || Math.abs(height(a + 0.8, b) - y) > 0.5) continue
+          if (Math.abs(a - gorgeX) < 65 && Math.abs(b - gorgeZ) < 90 &&
+              (Math.abs(height(a, b + .8) - y) > .65 ||
+              (Math.abs(a - gorgeX) < 14 && b < gorgeZ + 3) ||
+              Math.hypot(a - gorgeX + 7, b - gorgeZ - 80) < 4)) continue
           const h =
             (0.24 + 0.43 * scale) *
             (0.82 + 0.21 * Math.sin(a * 1.21 + b * 0.76) + 0.17 * Math.cos(b * 2.7))
@@ -221,7 +226,7 @@ export function rocks(colliders) {
       o.updateMatrix()
       if (colliders) {
         count++
-        if (s < 0.13) continue
+        if (s < 0.13 || clearGorge(a, b)) continue
         if (s > 0.5) colliders.push({ x: a, z: b, r: s * 0.92, top: o.position.y + 0.69 * o.scale.y })
         const key = Math.floor(a / 60) * 100 + Math.floor(b / 60)
         if (!bins.has(key)) bins.set(key, [])

@@ -1,11 +1,14 @@
 import * as T from 'three'
-import { forest, height, camera } from '../src/world.js'
+import { forest, height as terrainHeight, camera } from '../src/world.js'
+import { surfaceAt, constrainGorge, caveWidth, gorgeX, gorgeZ } from './gorge-terrain.js'
 import { clamp } from '../src/core.js'
 import { trails } from './trails.js'
 import { createMotion, resetBody, stepMotion, startSlide, canGlide, toggleGlider } from './physics.js'
 
 const byId = (id) => document.getElementById(id)
 export function controls(canvas, obstacles) {
+  const player = createMotion()
+  const height = (x, z) => surfaceAt(x, z, player.y, terrainHeight(x, z))
   const cells = new Map()
   function add(item) {
     const key = Math.floor(item.x / 8) * 512 + Math.floor(item.z / 8)
@@ -16,11 +19,10 @@ export function controls(canvas, obstacles) {
     const x = forest[i],
       z = forest[i + 1],
       h = forest[i + 2]
-    if (h > 4) add({ x, z, r: h * 0.012, top: height(x, z) + h })
+    if (h > 4) add({ x, z, r: h * 0.012, top: terrainHeight(x, z) + h })
   }
   obstacles.forEach(add)
   const keys = new Set()
-  const player = createMotion()
   let yaw = 0,
     pitch = 0,
     run = false,
@@ -47,7 +49,7 @@ export function controls(canvas, obstacles) {
     Object.assign(player, { x, z, heading: angle, y: height(x, z) })
     resetMotion()
     yaw = angle
-    pitch = i === 4 ? -0.12 : i === 5 ? -0.08 : 0
+    pitch = trails[i].pitch ?? 0
     clear()
   }
   function steer(e) {
@@ -154,7 +156,7 @@ export function controls(canvas, obstacles) {
           }
         }
       }
-    return [clamp(x, -977, 977), clamp(z, -978, 483)]
+    return constrainGorge(clamp(x, -977, 977), clamp(z, -978, 483), player)
   }
   const env = { height, resolve }
   const key = (code) => Number(keys.has(code))
@@ -283,18 +285,24 @@ export function controls(canvas, obstacles) {
     const padding = inWater ? Math.min(clearance, Math.max(0, pivot - 0.36)) : clearance
     const waterLift = inWater ? Math.max(0, 0.36 - pivot - rise) : 0
     let high = rise + waterLift
+    let fraction = 1
     for (let i = 3; i <= 20; i++) {
       const f = i / 20
-      const floor = Math.max(
-        0,
-        height(player.x + (x + Math.cos(yaw) * offset) * f, player.z + (z + Math.sin(yaw) * offset) * f),
-      )
+      const px = player.x + (x + Math.cos(yaw) * offset) * f
+      const pz = player.z + (z + Math.sin(yaw) * offset) * f
+      const depth = gorgeZ - pz
+      if (player.y < 5 && depth > 0 && Math.abs(player.x - gorgeX) < 7 && player.z > gorgeZ - 22 &&
+          (depth > 21.6 || Math.abs(px - gorgeX) > caveWidth(depth) - .5 || pivot + high * f > 4.6)) {
+        fraction = f - .05
+        break
+      }
+      const floor = Math.max(0, height(px, pz))
       high = Math.max(high, (floor + 0.25 - pivot + padding * (1 - f)) / f)
     }
     camera.position.set(
-      player.x + x + Math.cos(yaw) * offset,
-      pivot + high,
-      player.z + z + Math.sin(yaw) * offset,
+      player.x + (x + Math.cos(yaw) * offset) * fraction,
+      pivot + high * fraction,
+      player.z + (z + Math.sin(yaw) * offset) * fraction,
     )
     const tilt = (portrait ? .14 : .107) * (1 - climbFraming) * (1 - wing) + Math.atan2(waterLift * 0.5, back)
     camera.rotation.set(tilt - Math.atan2(high, back), -yaw, 0, 'YXZ')

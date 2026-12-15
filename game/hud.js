@@ -1,7 +1,7 @@
 import * as T from 'three'
-import { camera } from '../src/world.js'
+import { camera, height } from '../src/world.js'
 import { trails, biome } from './trails.js'
-import { height } from '../src/world.js'
+import { gorgeX, gorgeZ, streamCenter, streamWidth, bridgeZ, lip } from './gorge-terrain.js'
 
 const get = (id) => document.getElementById(id)
 const degrees = 180 / Math.PI
@@ -38,10 +38,41 @@ function compass(ctx, yaw, bearing) {
   }
 }
 
+function gorgeChart(image) {
+  const chart = document.createElement('canvas')
+  chart.width = image.width
+  chart.height = image.height
+  const ctx = chart.getContext('2d')
+  ctx.drawImage(image, 0, 0)
+  const scale = chart.width / 2048
+  const left = (gorgeX + 1024) * scale, top = (gorgeZ + 1024) * scale
+  ctx.setTransform(scale, 0, 0, scale, left, top)
+  for (let z = -108; z <= 110; z += 2) {
+    for (let x = -106; x < 146; x += 2) {
+      const a = x + gorgeX, b = z + gorgeZ
+      const h = height(a, b)
+      const water = h <= 0 || (z < 0 && z > -46 && Math.abs(x - streamCenter(z)) < streamWidth(z) + 2 && h < lip)
+      const slope = height(a + 1, b + 1) - height(a - 1, b - 1)
+      const shade = T.MathUtils.clamp(113 + slope * 11, 62, 177)
+      ctx.fillStyle = water ? '#316a7a' : `rgb(${shade},${shade + 7},${shade - 10})`
+      ctx.globalAlpha = water ? .97 : .8 * T.MathUtils.smoothstep(h, 10, 39)
+      ctx.fillRect(x, z, 2.5, 2.5)
+    }
+  }
+  ctx.globalAlpha = .88
+  ctx.fillStyle = '#e5d2a2'
+  ctx.fillRect(-43, bridgeZ - 2, 34, 4)
+  ctx.fillRect(9, bridgeZ - 2, 34, 4)
+  ctx.fillStyle = '#b5e6ea'
+  ctx.fillRect(-9, 0, 18, 11)
+  return chart
+}
+
 export async function setupHud(controls, survey, asset, climate) {
-  const chart = new Image()
-  chart.src = asset('chart.webp')
-  await chart.decode()
+  const image = new Image()
+  image.src = asset('chart.webp')
+  await image.decode()
+  const chart = gorgeChart(image)
   const mini = get('mini').querySelector('canvas').getContext('2d')
   const arrow = get('mini').querySelector('i')
   const compassCtx = get('compass').getContext('2d')
@@ -54,7 +85,7 @@ export async function setupHud(controls, survey, asset, climate) {
     toastTimer,
     paused = false
   const map = get('chart')
-  map.style.backgroundImage = `url("${chart.src}")`
+  map.style.backgroundImage = `url("${chart.toDataURL('image/webp', .92)}")`
   const playerPin = document.createElement('span')
   map.append(playerPin)
   const mapButtons = [],
@@ -66,6 +97,7 @@ export async function setupHud(controls, survey, asset, climate) {
     [-5, 1],
     [0, 0],
     [0, 9],
+    [0, -4],
   ]
   function position(el, point) {
     el.style.left = ((point.x + 1024) * 100) / 2048 + '%'
@@ -102,8 +134,8 @@ export async function setupHud(controls, survey, asset, climate) {
   }
   function refresh() {
     const total = survey.visited.size
-    get('visited').textContent = `${total} of 6 flags surveyed`
-    get('count').textContent = `Survey flags  ·  ${total} / 6`
+    get('visited').textContent = `${total} of ${trails.length} flags surveyed`
+    get('count').textContent = `Survey flags  ·  ${total} / ${trails.length}`
     get('name').textContent =
       survey.active === -1 ? 'Valley surveyed' : `Reach ${trails[survey.active].name}`
     get('segments').innerHTML = trails
@@ -119,12 +151,12 @@ export async function setupHud(controls, survey, asset, climate) {
     if (document.pointerLockElement) document.exitPointerLock()
     atlas.hidden = !showMap
     get('pauseView').hidden = showMap
-    const finished = survey.visited.size === 6
+    const finished = survey.visited.size === trails.length
     get('pauseTitle').textContent = finished ? 'Valley surveyed' : 'Paused'
     get('reset').textContent = finished ? 'Start a new survey' : 'Return to riverbank'
     get('help').textContent = finished
-      ? 'You found all six flags. Keep exploring or reset the survey.'
-      : 'Visit six flags in any order. Click or swipe to look. Move with WASD or the stick. Hold X to walk or sneak. Hold Shift or tap the sprint button to sprint. C crouches or slides. Hold jump to leap higher. Move uphill to climb and jump to pull over ledges. Walk into deep water to swim.'
+      ? 'You found all flags. Keep exploring or reset the survey.'
+      : 'Visit the flags in any order. Click or swipe to look. Move with WASD or the stick. Hold X to walk or sneak. Hold Shift or tap the sprint button to sprint. C crouches or slides. Hold jump to leap higher. Move uphill to climb and jump to pull over ledges. Walk into deep water to swim.'
     get('help').textContent += ' Open the map (M) and travel to Icefall Pass. Press G or tap Glide to launch. Steer left or right and pull back to slow down. Fold with G or land automatically.'
     if (showMap) {
       position(playerPin, player)
@@ -166,7 +198,7 @@ export async function setupHud(controls, survey, asset, climate) {
     close()
   }
   get('reset').onclick = () => {
-    if (survey.visited.size === 6) survey.restart()
+    if (survey.visited.size === trails.length) survey.restart()
     controls.travel(0)
     refresh()
     close()
@@ -184,7 +216,7 @@ export async function setupHud(controls, survey, asset, climate) {
     refresh()
     const end = survey.visited.size === trails.length
     const toast = get('toast')
-    toast.innerHTML = `<small>${end ? 'All six flags found' : 'Flag surveyed'}</small>${end ? 'Wondersky complete' : p.name}`
+    toast.innerHTML = `<small>${end ? 'All flags found' : 'Flag surveyed'}</small>${end ? 'Wondersky complete' : p.name}`
     toast.classList.add('show')
     clearTimeout(toastTimer)
     toastTimer = setTimeout(() => toast.classList.remove('show'), 3400)

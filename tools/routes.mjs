@@ -58,6 +58,26 @@ try {
       return { name, target: zone, actual: biome(p), collected: route.visited.has(i) }
     })
     const saved = JSON.parse(localStorage.getItem('alder.survey.1'))
+    const { gorgeX, gorgeZ, bridgeZ, deck } = await import('/game/gorge-terrain.js')
+    function move(code, frames) {
+      key(code)
+      for (let i = 0; i < frames; i++) game.step(1 / 60)
+      key(code, false)
+    }
+    game.travel(6)
+    Object.assign(p, { x: gorgeX, z: gorgeZ + 26, y: -.2, swim: true })
+    move('ArrowLeft', 3)
+    move('KeyW', 850)
+    if (p.z > gorgeZ - 10 || !p.grounded || p.y > 3) throw Error('Cave entrance blocked')
+    move('KeyS', 780)
+    if (p.z < gorgeZ + 5 || !p.swim) throw Error('Could not return to plunge pool')
+    game.travel(6)
+    Object.assign(p, { x: gorgeX - 41, z: gorgeZ + bridgeZ, y: deck })
+    move('ArrowRight', 50)
+    move('KeyW', 345)
+    if (p.x < gorgeX - 21 || p.y < deck - .1) throw Error('Bridge deck missing')
+    move('KeyW', 150)
+    if (p.y > deck - 2) throw Error('Broken span still supports player')
     route.restart()
     game.travel(0)
     key('KeyD')
@@ -68,8 +88,8 @@ try {
   console.table(result.routes)
   assert.ok(result.jump > 0.75 && result.swim)
   assert.ok(result.routes.every((r) => r.target === r.actual && r.collected))
-  assert.deepEqual(result.saved, { visited: [0, 1, 2, 3, 4, 5], active: -1 })
-  for (let i = 0; i < 6; i++) {
+  assert.deepEqual(result.saved, { visited: result.routes.map((_, i) => i), active: -1 })
+  for (let i = 0; i < result.routes.length; i++) {
     await page.evaluate((i) => {
       document.querySelector('#map').click()
       document.querySelectorAll('#locations button')[i].click()

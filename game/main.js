@@ -11,6 +11,7 @@ import { setupHud } from './hud.js'
 import { survey } from './trails.js'
 import { shadowPass } from './light.js'
 import { soundscape } from './audio.js'
+import { makeGorge } from './gorge.js'
 
 const status = document.getElementById('loading')
 async function play() {
@@ -43,6 +44,7 @@ async function play() {
   const cover = plants(true)
   const solids = []
   rocks(solids)
+  makeGorge(solids)
   const climate = atmosphere(compact)
   const hiker = await makeHiker(scene, asset('Mixamo.glb'))
   const castShadow = shadowPass(renderer, scene, hiker.avatar)

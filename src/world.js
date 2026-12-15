@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { clamp, lerp } from './core.js'
+import { sculptGorge, clearGorge, inGorge, gorgeX, gorgeZ, lip } from '../game/gorge-terrain.js'
 
 export const scene = new T.Scene()
 export const camera = new T.PerspectiveCamera(53, innerWidth / innerHeight, 0.075, 6500)
@@ -44,7 +45,16 @@ export async function load(asset = (name) => '/maps/' + name) {
     }),
   ])
   heightField = new Int16Array(terrain)
+  sculptGorge(heightField)
   forest = new Float32Array(trees)
+  let count = 0
+  for (let i = 0; i < forest.length; i += 4) {
+    const x = forest[i], z = forest[i + 1]
+    if (clearGorge(x, z) || (inGorge(x, z) && height(x, z) < 0)) continue
+    forest.copyWithin(count, i, i + 4)
+    count += 4
+  }
+  forest = forest.subarray(0, count)
 }
 export function height(x, z) {
   const u = clamp(x + 1024, 0, 2047.999),
@@ -147,6 +157,11 @@ export function terrain(build) {
       turf*=.76+grain*.41+m.b*.18;
       vec3 base=mix(turf,alpine,cliff);
       vec3 gravel=texture2D(sandMap,q*.24).rgb*vec3(.99,1.13,1.28)*(.62+grain);
+      vec2 stream=q-vec2(${gorgeX}.0,${gorgeZ}.0);
+      if(abs(stream.x)<19. && stream.y<0. && stream.y>-48.){
+        float bank=1.-smoothstep(.2,2.7,abs(p.y-${lip}.0)+.6*grain);
+        base=mix(base,mix(gravel*.76,rock,grain),bank);
+      }
       base=mix(gravel,base,smoothstep(.27,1.25,p.y+.8*(grain-.45)));
       base*=mix(.6,1.,smoothstep(-.06,.27,p.y));
       #ifdef PLAYER

@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { height } from '../src/world.js'
+import { gorgeX, gorgeZ, inGorge } from './gorge-terrain.js'
 
 export const trails = [
   {
@@ -40,6 +41,7 @@ export const trails = [
     x: 439,
     z: -664,
     entry: [483, -631, -0.94],
+    pitch: -.12,
     note: 'Launch from the trailhead with G or Glide, or cross the snowfield on foot.',
   },
   {
@@ -48,7 +50,17 @@ export const trails = [
     x: -71,
     z: 248,
     entry: [-99, 238, 2.46],
+    pitch: -.08,
     note: 'Head southeast to the bluff where the river meets the sea.',
+  },
+  {
+    name: 'Waterfall Gorge',
+    zone: 'Waterfall Gorge',
+    x: gorgeX - 18,
+    z: gorgeZ + 54,
+    entry: [gorgeX - 7, gorgeZ + 80, .08],
+    pitch: .205,
+    note: 'Descend the west bank to the broken bridge. Look for a ledge behind the falls.',
   },
 ]
 const key = 'alder.survey.1'
@@ -131,6 +143,7 @@ export function survey(scene) {
   }
 }
 export function biome(p) {
+  if (inGorge(p.x, p.z)) return 'Waterfall Gorge'
   if (p.y > 158) return 'Snow range'
   if (p.z > 252 || (p.z > 190 && p.y < 11)) return 'Coast'
   if (p.y > 35) return 'Rocky ridges'

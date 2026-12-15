@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { mulberry32 } from '../src/core.js'
 import { scene, uniforms, camera } from '../src/world.js'
+import { gorgeX, gorgeZ } from './gorge-terrain.js'
 
 const daySeconds = 720
 const forecast = ['clear', 'fog', 'rain', 'storm', 'rain', 'clear', 'snow']
@@ -48,6 +49,11 @@ function precipitation(snow, compact) {
           p += vec3(2.6, -18.-seed*6., .85)*clockTime;
         #endif
         p = mod(p - cameraPosition + 13., 26.) - 13.;
+        vec3 local = p + cameraPosition - vec3(${gorgeX}.0, 0., ${gorgeZ}.0);
+        if(abs(local.x)<7. && local.y<10. && local.z<0. && local.z>-22.){
+          gl_Position=vec4(2.,2.,2.,1.);
+          return;
+        }
         float d = length(p);
         alpha = strength * (1.-smoothstep(8.,13.,d)) * smoothstep(.7,2.,d);
         #ifdef SNOW

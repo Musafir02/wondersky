@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createMotion, resetBody, startSlide, stepMotion, toggleGlider } from '../game/physics.js'
+import { sculptGorge } from '../game/gorge-terrain.js'
 import { mulberry32 } from '../src/core.js'
 
 const idle = { wx: 0, wz: 0, sprint: false, hold: false }
@@ -165,6 +166,7 @@ for (const [grade, lo, hi] of [
   assert.ok(p.vy > 0, 'late jump failed')
 }
 const field = new Int16Array(readFileSync('public/maps/height.bin').buffer)
+sculptGorge(field)
 const terrain = open((x, z) => {
   x += 1024
   z += 1024

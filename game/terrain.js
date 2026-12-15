@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { gorgeX, gorgeZ } from './gorge-terrain.js'
 
 // Keep every border sample regardless of the interior spacing. Neighbours
 // can then switch detail independently, even on a near-vertical snow face.
@@ -21,6 +22,7 @@ function patch(x, z, step, height) {
   const size = 128
   for (let i = 0; i < size; i += step)
     for (let j = 0; j < size; j += step) {
+      if (z + j === gorgeZ - 1 && x + i >= gorgeX - 7 && x + i < gorgeX + 7) continue
       if (step === 1 || (i > 0 && j > 0 && i + step < size && j + step < size)) {
         const a = point(i, j),
           b = point(i, j + step),
@@ -62,7 +64,8 @@ export function landscape(scene, mat, height) {
     for (const tile of tiles) {
       const { x, z } = tile
       const distance = Math.max(0, Math.abs(pos.x - x - 64) - 64, Math.abs(pos.z - z - 64) - 64)
-      const step = distance < 24 ? 1 : distance < 135 ? 2 : distance < 350 ? 4 : 8
+      const cave = gorgeX >= x && gorgeX < x + 128 && gorgeZ >= z && gorgeZ < z + 128
+      const step = cave || distance < 24 ? 1 : distance < 135 ? 2 : distance < 350 ? 4 : 8
       if (tile.step === step) continue
       const geometry = patch(x, z, step, height)
       if (tile.mesh) {

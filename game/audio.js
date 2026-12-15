@@ -1,3 +1,5 @@
+import { gorgeX, gorgeZ } from './gorge-terrain.js'
+
 export function soundscape() {
   let context,
     master,
@@ -51,7 +53,10 @@ export function soundscape() {
     master.gain.setTargetAtTime(paused ? 0 : 1, now, 0.08)
     air.filter.frequency.value = 470 + 175 * Math.sin(time * 0.69) + player.wing * player.speed * 55
     const river = Math.abs(player.x - 25 * Math.sin(player.z / 65) - 7 * Math.sin(player.z / 22))
-    water.level.value =
+    const falls = Math.hypot(player.x - gorgeX, player.z - gorgeZ - 10, player.y * .5)
+    const spray = Math.max(0, 1 - falls / 115) ** 2
+    water.filter.frequency.value = 890 - spray * 490
+    water.level.value = .54 * spray +
       0.13 * Math.max(0, Math.min(1, (51 - river) / 42, (270 + player.z) / 25), player.z > 210 ? 0.86 : 0)
     skid.level.setTargetAtTime(player.sliding && player.grounded ? 0.018 * player.speed : 0, now, 0.035)
     if (paused) return

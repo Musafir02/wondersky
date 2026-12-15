@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { gorgeX, gorgeZ } from './gorge-terrain.js'
 
 const { clamp, damp, lerp } = T.MathUtils
 
@@ -205,21 +206,24 @@ export async function loadMixamo(url, uniforms) {
   root.scale.setScalar(.01)
   root.rotation.y = Math.PI
   const wet = { value: 0 }
+  const shelter = { value: 0 }
   root.traverse(mesh => {
     mesh.layers.enable(2)
     if (!mesh.isSkinnedMesh) return
     mesh.frustumCulled = false
     mesh.material.onBeforeCompile = shader => {
       shader.uniforms.wet = wet
+      shader.uniforms.shelter = shelter
       shader.uniforms.mirrorPass = uniforms.mirrorPass
       shader.vertexShader = 'varying float elevation;\n' + shader.vertexShader.replace(
         '#include <project_vertex>',
         '#include <project_vertex>\nelevation = (modelMatrix * vec4(transformed, 1.)).y;',
       )
-      shader.fragmentShader = 'varying float elevation;\nuniform float wet, mirrorPass;\n' + shader.fragmentShader.replace(
+      shader.fragmentShader = 'varying float elevation;\nuniform float wet, mirrorPass, shelter;\n' + shader.fragmentShader.replace(
         '#include <opaque_fragment>',
         `if (mirrorPass > .5 && elevation < 0.) discard;
         outgoingLight *= 1. - .18 * wet;
+        outgoingLight *= mix(vec3(1.),vec3(.23,.32,.43),shelter);
         outgoingLight = mix(vec3(.01,.046,.06) + outgoingLight * vec3(.29,.61,.76),
           outgoingLight, smoothstep(-.17,.03,elevation));
         #include <opaque_fragment>`,
@@ -238,7 +242,11 @@ export async function loadMixamo(url, uniforms) {
     const target = wall ? Math.PI / 2 - Math.atan(Math.abs(grade)) : 0
     root.rotation.x = damp(root.rotation.x, down ? target : -target, 16, dt)
     root.rotation.y = damp(root.rotation.y, down ? 0 : Math.PI, 16, dt)
-    wet.value = damp(wet.value, Math.max(p.rain || 0, p.y < 0 ? 1 : 0), p.y < 0 ? 8 : .4, dt)
+    const nearFalls = Math.abs(p.x - gorgeX) < 13 && p.y < 5
+    const spray = nearFalls && p.z > gorgeZ && p.z < gorgeZ + 16
+    shelter.value = nearFalls && p.z > gorgeZ - 22 ? T.MathUtils.smoothstep(gorgeZ - p.z, 0, 5) : 0
+    const soaked = p.y < 0 || spray
+    wet.value = damp(wet.value, soaked ? 1 : (p.rain || 0) * (1 - shelter.value), soaked ? 8 : .4, dt)
     return step
   }
   return { root, animate, grip: (i, point) => hands[i].localToWorld(point.set(0, 8, 2.4)) }

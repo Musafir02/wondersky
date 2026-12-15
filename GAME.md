@@ -1,6 +1,6 @@
 # Wondersky · Trail Journal
 
-Start on the west bank and follow the gold diamond to Willow Bend. Walk within four metres of the flag to survey it. You can explore the whole valley in any order, including after the sixth flag. The playable terrain spans roughly 1.95 × 1.46 km.
+Start on the west bank and follow the gold diamond to Willow Bend. Walk within four metres of the flag to survey it. You can explore the whole valley in any order, including after the final flag. The playable terrain spans roughly 1.95 × 1.46 km.
 
 ## Play
 
@@ -37,7 +37,7 @@ The red Mixamo character is the default player. After importing a different mode
 
 Use **Track flag** for directions or **Go to trailhead** to start a short hike near a flag. The map marks your position in orange. The compass diamond points toward the selected flag even when it is behind you. Distances measure horizontal separation. Sprint for a faster climb.
 
-The game saves surveyed flags and your selected destination in browser storage if available. Each load starts at the riverbank. Clearing site data removes progress. Saving in local files depends on your browser. The pause menu lets you return to the riverbank or start a new survey after discovering all six flags.
+The game saves surveyed flags and your selected destination in browser storage if available. Each load starts at the riverbank. Clearing site data removes progress. Saving in local files depends on your browser. The pause menu lets you return to the riverbank or start a new survey after discovering all seven flags.
 
 ## Run from source
 
@@ -52,7 +52,7 @@ Open [localhost on port 3000](http://localhost:3000/). The source build uses the
 
 Run `npm test` for the physics checks, including 400 seeded runs on the actual terrain. These run without a server or browser.
 
-To test the routes with the dev server running, run `node tools/routes.mjs`. This drives the character to each goal, verifies the saved result, checks jumping and swimming, and captures six trailheads under `checks/game/`. Set `CHROMIUM` to your Chromium executable if it is outside `/usr/bin/chromium`.
+To test the routes with the dev server running, run `node tools/routes.mjs`. This drives the character to each goal, verifies the saved result, checks jumping and swimming, and captures seven trailheads under `checks/game/`. Set `CHROMIUM` to your Chromium executable if it is outside `/usr/bin/chromium`.
 
 Run `node tools/motion.mjs` against the dev server for Mixamo, jumps, slides, sustained sprinting, a terrain mantle, a full day of weather and keyboard and touch paragliding. Run `node tools/character.mjs` for pose, lighting and water captures in `checks/character/`. Run `node tools/model-test.mjs` for a generated GLB joint test. After building the offline game, run `node tools/offline-test.mjs` for touch and save checks in Chromium with external requests disabled.
 

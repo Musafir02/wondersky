@@ -1,7 +1,39 @@
 import * as T from 'three'
 import { scene, camera, shader, uniforms, heightField } from './world.js'
+import { gorgeX, gorgeZ } from '../game/gorge-terrain.js'
+import { lerp, mulberry32 } from './core.js'
+
+function flowTexture() {
+  const size = 256
+  const random = mulberry32(716)
+  const pixels = new Float32Array(size * size)
+  for (let cells = 8; cells <= size; cells *= 2) {
+    const lattice = Float32Array.from({ length: cells * cells }, () => random() - .5)
+    const sample = (x, y) => lattice[(y % cells) * cells + x % cells]
+    const weight = .7 * (8 / cells) ** .68
+    for (let y = 0; y < size; y++) {
+      const row = y * cells / size
+      const j = Math.floor(row), v = T.MathUtils.smoothstep(row - j, 0, 1)
+      for (let x = 0; x < size; x++) {
+        const col = x * cells / size
+        const i = Math.floor(col), u = T.MathUtils.smoothstep(col - i, 0, 1)
+        const a = lerp(sample(i, j), sample(i + 1, j), u)
+        const b = lerp(sample(i, j + 1), sample(i + 1, j + 1), u)
+        pixels[y * size + x] += weight * lerp(a, b, v)
+      }
+    }
+  }
+  const data = Uint8ClampedArray.from(pixels, n => (n + .5) * 255)
+  const map = new T.DataTexture(new Uint8Array(data.buffer), size, size, T.RedFormat)
+  map.wrapS = map.wrapT = T.RepeatWrapping
+  map.magFilter = T.LinearFilter
+  map.minFilter = T.LinearMipmapLinearFilter
+  map.generateMipmaps = map.needsUpdate = true
+  return map
+}
 
 export function water(renderer, game = false) {
+  uniforms.flowMap = { value: flowTexture() }
   if (game) uniforms.wake = { value: new T.Vector4() }
   const mirror = new T.WebGLRenderTarget(game ? 640 : 1024, game ? 360 : 576)
   uniforms.reflection = { value: mirror.texture }
@@ -27,7 +59,7 @@ export function water(renderer, game = false) {
     `
     varying vec3 p;
     varying vec4 screen;
-    uniform sampler2D reflection,bed;
+    uniform sampler2D reflection,bed,flowMap;
     #ifdef HIKER
       uniform vec4 wake;
     #endif
@@ -43,6 +75,13 @@ export function water(renderer, game = false) {
       vec2 slope=(a+b*.56+swell.xy*.86+broad*.9)*(.077+.158*sea);
       slope.y+=sea*.064*cos(q.y*.93+clockTime*1.54+sin(q.x*.39));
       #ifdef HIKER
+        vec2 impact=q-vec2(${gorgeX}.0,${gorgeZ + 10}.0);
+        vec2 radial=impact-vec2(clamp(impact.x,-6.,6.),0.);
+        float pool=length(radial);
+        vec2 current=radial/max(.1,pool);
+        float agitation=1.-smoothstep(3.,26.,pool);
+        float pulse=pool+1.2*swell.y+.52*a.x-clockTime*2.45;
+        slope+=agitation*(current*(.041*sin(pulse*3.2)+.023*cos(pulse*5.6))+.27*a+.13*b);
         float rings=0.;
         vec2 delta=q-wake.xy;
         if(dot(delta,delta)<16.){
@@ -81,6 +120,20 @@ export function water(renderer, game = false) {
       result=mix(result,vec3(.79,.84,.82)*lightTint,foam*(.055+.87*sea));
       #ifdef HIKER
         result=mix(result,vec3(.78,.88,.92)*lightTint,rings*.25);
+        if(pool<32.){
+          vec2 eddy=impact*.078+swell.xy*.098+vec2(.024,-.073)*clockTime;
+          float churn=texture2D(flowMap,eddy).r;
+          float bubbles=texture2D(flowMap,impact*.32+vec2(.015,-.31)*clockTime+.22*b+.19*churn).r;
+          float fringe=texture2D(flowMap,impact*.81+.29*a+.09*churn-clockTime*.114).r;
+          float edge=pool+5.8*(churn-.5)+1.45*b.y+1.1*sin(.48*impact.x);
+          float wash=1.-smoothstep(.6,15.,edge);
+          float lace=smoothstep(.47,.75,.6*bubbles+.38*churn+.2*fringe+.03*sin(3.2*pulse));
+          float froth=1.-smoothstep(.25,5.8,edge);
+          float foamCover=max(froth*(.51+.49*fringe),wash*(.09+.88*lace));
+          vec3 clear=mix(vec3(.09,.35,.36),vec3(.06,.48,.48),agitation);
+          result=mix(result,clear*lightTint,(1.-smoothstep(12.,32.,pool))*.48);
+          result=mix(result,vec3(.86,.96,.98)*lightTint*(.84+.24*churn),foamCover);
+        }
       #endif
       float dist=distance(cameraPosition,p);
       result=mix(result,hazeColor,max(fogAmount(dist,0.),smoothstep(160.,2100.,dist)));

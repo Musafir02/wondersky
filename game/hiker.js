@@ -3,6 +3,7 @@ import { loadMixamo } from './mixamo.js'
 import * as T from 'three'
 import { clamp } from '../src/core.js'
 import { height, uniforms } from '../src/world.js'
+import { surfaceAt } from './gorge-terrain.js'
 
 const { sin, cos, PI } = Math
 const tau = PI * 2
@@ -38,13 +39,16 @@ function makeShadow(scene) {
   mat.map.colorSpace = T.SRGBColorSpace
   const shadow = mesh(scene, new T.PlaneGeometry(1.62, 0.92, 12, 8).rotateX(-PI / 2), mat)
   shadow.layers.set(1)
-  return (x, z, lift, swim) => {
+  return (x, z, lift, swim, y) => {
     shadow.visible = !swim
     mat.opacity = 0.63 / (1 + lift * 1.8)
     shadow.position.set(x, 0, z)
     const pos = shadow.geometry.attributes.position
-    for (let i = 0; i < pos.count; i++)
-      pos.setY(i, height(x + pos.getX(i), z + pos.getZ(i)) + 0.029)
+    for (let i = 0; i < pos.count; i++) {
+      const a = x + pos.getX(i), b = z + pos.getZ(i)
+      const floor = surfaceAt(a, b, y, height(a, b))
+      pos.setY(i, Math.abs(floor - y + lift) < 1.4 ? floor + .029 : y - lift - .1)
+    }
     pos.needsUpdate = true
     shadow.frustumCulled = false
   }
@@ -156,12 +160,15 @@ export async function makeHiker(scene, url) {
   function pose(player, time, dt) {
     if (custom) return customPose(player, time, dt)
     const { x, y, z, heading, lift, swim, wing, bank } = player
-    const at = d => height(x + d * sin(heading), z - d * cos(heading))
+    const at = d => {
+      const a = x + d * sin(heading), b = z - d * cos(heading)
+      return surfaceAt(a, b, y, height(a, b))
+    }
     const grade = (at(.65) - at(-.65)) / 1.3
     avatar.position.set(x, y, z)
     avatar.rotation.set(0, -heading, -.29 * bank * wing)
     const step = mixamo.animate(player, dt, grade, at(Math.max(1.25, player.speed * .45)))
-    shadow(x, z, lift, swim)
+    shadow(x, z, lift, swim, y)
     return step
   }
   function customPose(
@@ -355,7 +362,7 @@ export async function makeHiker(scene, url) {
       }
     }
     custom.pose()
-    shadow(x, z, lift, swim)
+    shadow(x, z, lift, swim, y)
     return Math.floor(phase / PI + planted)
   }
   return { avatar, pose, grip: (index, point) => (custom || mixamo).grip(index, point) }
