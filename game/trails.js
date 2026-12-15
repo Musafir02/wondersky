@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { height } from '../src/world.js'
 import { gorgeX, gorgeZ, inGorge } from './gorge-terrain.js'
+import { hillX, hillZ } from './regions.js'
 
 export const trails = [
   {
@@ -61,6 +62,24 @@ export const trails = [
     entry: [gorgeX - 7, gorgeZ + 80, .08],
     pitch: .205,
     note: 'Descend the west bank to the broken bridge. Look for a ledge behind the falls.',
+  },
+  {
+    name: 'Starter Valley',
+    zone: 'Starter Valley',
+    x: -38,
+    z: 56,
+    entry: [23, 56, -Math.PI / 2],
+    pitch: -.035,
+    note: 'Cross the stone bridge west to the timber lodges. Take the meadow path beyond the square for the highlands.',
+  },
+  {
+    name: 'Ancient Highlands',
+    zone: 'Ancient Highlands',
+    x: hillX + 11,
+    z: hillZ,
+    entry: [-212, hillZ, -Math.PI / 2],
+    pitch: .46,
+    note: 'Climb the terraced causeway through the eastern gate to the ruined abbey. The aqueduct lies to the north.',
   },
 ]
 const key = 'alder.survey.1'
@@ -144,6 +163,9 @@ export function survey(scene) {
 }
 export function biome(p) {
   if (inGorge(p.x, p.z)) return 'Waterfall Gorge'
+  if (p.x > -6 && p.x < 51 && Math.abs(p.z - 56) < 2.4 && p.y > 1) return 'Starter Valley'
+  if (Math.hypot(p.x - hillX, (p.z - hillZ) * 1.18) < 103) return 'Ancient Highlands'
+  if (p.x > -85 && p.x < -17 && p.z > 5 && p.z < 97) return 'Starter Valley'
   if (p.y > 158) return 'Snow range'
   if (p.z > 252 || (p.z > 190 && p.y < 11)) return 'Coast'
   if (p.y > 35) return 'Rocky ridges'

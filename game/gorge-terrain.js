@@ -1,4 +1,5 @@
 import { clamp, lerp, hash32 } from '../src/core.js'
+import { bridgeHeight, crossing } from './regions.js'
 
 export const gorgeX = -160
 export const gorgeZ = -160
@@ -95,6 +96,10 @@ export function caveFloor(x, depth) {
 }
 
 export function surfaceAt(x, z, y, ground) {
+  if (x >= -251 && x <= -177 && abs(z + 46) <= 2.5 && y >= 31.5)
+    return Math.max(32.03, ground)
+  if (x >= -4 && x <= 50 && abs(z - crossing) < 2.2 && y >= bridgeHeight(x) - .58)
+    return Math.max(bridgeHeight(x), ground)
   const u = abs(x - gorgeX), v = z - gorgeZ
   if (u < 7 && v < 0 && v >= -22 && y < 5) return caveFloor(x - gorgeX, -v)
   if (y >= deck - .55 && u >= 9 && u <= 43 && abs(v - bridgeZ) < 2.25) return Math.max(deck, ground)

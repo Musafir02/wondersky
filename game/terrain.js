@@ -65,7 +65,8 @@ export function landscape(scene, mat, height) {
       const { x, z } = tile
       const distance = Math.max(0, Math.abs(pos.x - x - 64) - 64, Math.abs(pos.z - z - 64) - 64)
       const cave = gorgeX >= x && gorgeX < x + 128 && gorgeZ >= z && gorgeZ < z + 128
-      const step = cave || distance < 24 ? 1 : distance < 135 ? 2 : distance < 350 ? 4 : 8
+      const ruins = x >= -384 && x <= -256 && (z === -128 || z === 0)
+      const step = cave || distance < 24 || (ruins && distance < 160) ? 1 : distance < 135 || ruins ? 2 : distance < 350 ? 4 : 8
       if (tile.step === step) continue
       const geometry = patch(x, z, step, height)
       if (tile.mesh) {

@@ -11,9 +11,13 @@ export function controls(canvas, obstacles) {
   const height = (x, z) => surfaceAt(x, z, player.y, terrainHeight(x, z))
   const cells = new Map()
   function add(item) {
-    const key = Math.floor(item.x / 8) * 512 + Math.floor(item.z / 8)
-    if (!cells.has(key)) cells.set(key, [])
-    cells.get(key).push(item)
+    const radius = item.halfX ? Math.hypot(item.halfX, item.halfZ) + .4 : 0
+    for (let i = Math.floor((item.x - radius) / 8); i <= Math.floor((item.x + radius) / 8); i++)
+      for (let j = Math.floor((item.z - radius) / 8); j <= Math.floor((item.z + radius) / 8); j++) {
+        const key = i * 512 + j
+        if (!cells.has(key)) cells.set(key, [])
+        cells.get(key).push(item)
+      }
   }
   for (let i = 0; i < forest.length; i += 4) {
     const x = forest[i],
@@ -46,7 +50,7 @@ export function controls(canvas, obstacles) {
   }
   function travel(i) {
     const [x, z, angle] = trails[i].entry
-    Object.assign(player, { x, z, heading: angle, y: height(x, z) })
+    Object.assign(player, { x, z, heading: angle, y: surfaceAt(x, z, Infinity, terrainHeight(x, z)) })
     resetMotion()
     yaw = angle
     pitch = trails[i].pitch ?? 0
@@ -139,6 +143,17 @@ export function controls(canvas, obstacles) {
     keys.delete(e.code)
   })
   window.addEventListener('blur', clear)
+  function local(o, x, z) {
+    return [(x - o.x) * o.c - (z - o.z) * o.s, (z - o.z) * o.c + (x - o.x) * o.s]
+  }
+  function insideBuilding(x, y, z) {
+    const cell = cells.get(Math.floor(x / 8) * 512 + Math.floor(z / 8))
+    return cell?.some(o => {
+      if (!o.halfX || y < o.bottom || y > o.top) return false
+      const [u, v] = local(o, x, z)
+      return Math.abs(u) < o.halfX + .25 && Math.abs(v) < o.halfZ + .25
+    })
+  }
   function resolve(x, z, y) {
     const a = Math.floor(x / 8),
       b = Math.floor(z / 8)
@@ -148,6 +163,18 @@ export function controls(canvas, obstacles) {
         if (!cell) continue
         for (const o of cell) {
           if (o.top < y + 0.24) continue
+          if (o.halfX) {
+            if (o.bottom > y + 1.6 || i !== a || j !== b) continue
+            const [u, v] = local(o, x, z)
+            const dx = o.halfX + .23 - Math.abs(u), dz = o.halfZ + .23 - Math.abs(v)
+            if (dx > 0 && dz > 0) {
+              const du = dx < dz ? Math.sign(u || 1) * dx : 0
+              const dv = dx >= dz ? Math.sign(v || 1) * dz : 0
+              x += o.c * du + o.s * dv
+              z += o.c * dv - o.s * du
+            }
+            continue
+          }
           const distance = Math.hypot(x - o.x, z - o.z)
           const r = o.r + 0.215
           if (distance < r && distance > 0.0001) {
@@ -290,6 +317,10 @@ export function controls(canvas, obstacles) {
       const f = i / 20
       const px = player.x + (x + Math.cos(yaw) * offset) * f
       const pz = player.z + (z + Math.sin(yaw) * offset) * f
+      if (insideBuilding(px, pivot + high * f, pz)) {
+        fraction = f - .05
+        break
+      }
       const depth = gorgeZ - pz
       if (player.y < 5 && depth > 0 && Math.abs(player.x - gorgeX) < 7 && player.z > gorgeZ - 22 &&
           (depth > 21.6 || Math.abs(px - gorgeX) > caveWidth(depth) - .5 || pivot + high * f > 4.6)) {

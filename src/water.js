@@ -120,6 +120,8 @@ export function water(renderer, game = false) {
       result=mix(result,vec3(.79,.84,.82)*lightTint,foam*(.055+.87*sea));
       #ifdef HIKER
         result=mix(result,vec3(.78,.88,.92)*lightTint,rings*.25);
+        if(abs(p.x-23.)<45. && abs(p.z-56.)<18.)
+          result*=mix(vec3(.66,.75,.82),vec3(1.),sunshine(p));
         if(pool<32.){
           vec2 eddy=impact*.078+swell.xy*.098+vec2(.024,-.073)*clockTime;
           float churn=texture2D(flowMap,eddy).r;

@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { camera, height } from '../src/world.js'
 import { trails, biome } from './trails.js'
+import { drawRoads, houses, hillX, hillZ } from './regions.js'
 import { gorgeX, gorgeZ, streamCenter, streamWidth, bridgeZ, lip } from './gorge-terrain.js'
 
 const get = (id) => document.getElementById(id)
@@ -65,6 +66,19 @@ function gorgeChart(image) {
   ctx.fillRect(9, bridgeZ - 2, 34, 4)
   ctx.fillStyle = '#b5e6ea'
   ctx.fillRect(-9, 0, 18, 11)
+  ctx.setTransform(scale, 0, 0, scale, 1024 * scale, 1024 * scale)
+  ctx.strokeStyle = '#b6a07b'
+  ctx.lineWidth = 4
+  for (const r of [32, 47, 62, 77]) {
+    ctx.beginPath()
+    ctx.ellipse(hillX, hillZ, r, r / 1.15, 0, .15, Math.PI * 2 - .15)
+    ctx.stroke()
+  }
+  ctx.strokeStyle = '#f7da9e'
+  drawRoads(ctx)
+  ctx.fillStyle = '#623e25'
+  for (const [x, z, w, d] of houses) ctx.fillRect(x - w / 2, z - d / 2, w, d)
+  ctx.fillRect(-250, -48, 73, 5)
   return chart
 }
 
@@ -91,13 +105,15 @@ export async function setupHud(controls, survey, asset, climate) {
   const mapButtons = [],
     listButtons = []
   const offsets = [
-    [0, 3],
-    [-6, -7],
-    [13, -3],
-    [-5, 1],
+    [1, 16],
+    [-11, -2],
+    [18, -3],
+    [-13, 7],
     [0, 0],
     [0, 9],
-    [0, -4],
+    [0, -13],
+    [-4, -14],
+    [-15, -11],
   ]
   function position(el, point) {
     el.style.left = ((point.x + 1024) * 100) / 2048 + '%'

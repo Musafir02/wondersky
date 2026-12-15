@@ -2,6 +2,8 @@
 
 Start on the west bank and follow the gold diamond to Willow Bend. Walk within four metres of the flag to survey it. You can explore the whole valley in any order, including after the final flag. The playable terrain spans roughly 1.95 × 1.46 km.
 
+Open the map with M to travel to Starter Valley (8) or Ancient Highlands (9). Cross the arched bridge to the chalets, then follow the west road through Elk Meadow. The stone stairs lead up to the abbey courtyard. Look north from the stairs for the aqueduct.
+
 ## Play
 
 Open the standalone `Wondersky-Game.html` or extract the play ZIP and open `index.html` in a recent browser with WebGL 2 and hardware acceleration. The single file contains the game, compressed textures, terrain and audio synthesis. It needs JavaScript and the browser's DecompressionStream API. Some phone file viewers disable scripts. Use a full browser if your device offers that option.
@@ -37,7 +39,7 @@ The red Mixamo character is the default player. After importing a different mode
 
 Use **Track flag** for directions or **Go to trailhead** to start a short hike near a flag. The map marks your position in orange. The compass diamond points toward the selected flag even when it is behind you. Distances measure horizontal separation. Sprint for a faster climb.
 
-The game saves surveyed flags and your selected destination in browser storage if available. Each load starts at the riverbank. Clearing site data removes progress. Saving in local files depends on your browser. The pause menu lets you return to the riverbank or start a new survey after discovering all seven flags.
+The game saves surveyed flags and your selected destination in browser storage if available. Each load starts at the riverbank. Clearing site data removes progress. Saving in local files depends on your browser. The pause menu lets you return to the riverbank or start a new survey after discovering all nine flags.
 
 ## Run from source
 
@@ -52,7 +54,7 @@ Open [localhost on port 3000](http://localhost:3000/). The source build uses the
 
 Run `npm test` for the physics checks, including 400 seeded runs on the actual terrain. These run without a server or browser.
 
-To test the routes with the dev server running, run `node tools/routes.mjs`. This drives the character to each goal, verifies the saved result, checks jumping and swimming, and captures seven trailheads under `checks/game/`. Set `CHROMIUM` to your Chromium executable if it is outside `/usr/bin/chromium`.
+To test the routes with the dev server running, run `node tools/routes.mjs`. This drives the character to each goal, verifies the saved result, checks jumping and swimming, and captures nine trailheads under `checks/game/`. Set `CHROMIUM` to your Chromium executable if it is outside `/usr/bin/chromium`.
 
 Run `node tools/motion.mjs` against the dev server for Mixamo, jumps, slides, sustained sprinting, a terrain mantle, a full day of weather and keyboard and touch paragliding. Run `node tools/character.mjs` for pose, lighting and water captures in `checks/character/`. Run `node tools/model-test.mjs` for a generated GLB joint test. After building the offline game, run `node tools/offline-test.mjs` for touch and save checks in Chromium with external requests disabled.
 

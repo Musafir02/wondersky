@@ -2,6 +2,7 @@ import * as T from 'three'
 import { scene, camera, shader, height, forest } from './world.js'
 import { mulberry32, hash32 } from './core.js'
 import { clearGorge, gorgeX, gorgeZ } from '../game/gorge-terrain.js'
+import { pathAt, clearRegion } from '../game/regions.js'
 
 function cards(data, grass, game) {
   const geom = new T.InstancedBufferGeometry().copy(new T.PlaneGeometry(1, 1))
@@ -31,6 +32,9 @@ function cards(data, grass, game) {
         light*=mix(vec3(.78,.89,.66),vec3(1.04,.98,.91),mask.b);
         light*=.82+.33*fract(seed*17.);
         light*=1.-.65*mask.g;
+        #ifdef GAME
+          light*=mix(vec3(.51,.62,.75),vec3(1.),sunshine(vec3(base,floor(root.w)/64.+.3).xzy));
+        #endif
         cutoff=mix(.28,.06,smoothstep(2.,21.,dist));
         offset*=1.16;
         wind*=.071*(1.-smoothstep(9.,20.,dist));
@@ -151,7 +155,7 @@ export function plants(game = false) {
           const y = height(a, b),
             seed = random(),
             scale = random()
-          if (y < 0.45 + seed * 0.46 || y > 81 || Math.abs(height(a + 0.8, b) - y) > 0.5) continue
+          if (y < 0.45 + seed * 0.46 || y > 81 || Math.abs(height(a + 0.8, b) - y) > 0.5 || pathAt(a, b) > .25 + seed * .47) continue
           if (Math.abs(a - gorgeX) < 65 && Math.abs(b - gorgeZ) < 90 &&
               (Math.abs(height(a, b + .8) - y) > .65 ||
               (Math.abs(a - gorgeX) < 14 && b < gorgeZ + 3) ||
@@ -226,7 +230,7 @@ export function rocks(colliders) {
       o.updateMatrix()
       if (colliders) {
         count++
-        if (s < 0.13 || clearGorge(a, b)) continue
+        if (s < 0.13 || clearGorge(a, b) || clearRegion(a, b)) continue
         if (s > 0.5) colliders.push({ x: a, z: b, r: s * 0.92, top: o.position.y + 0.69 * o.scale.y })
         const key = Math.floor(a / 60) * 100 + Math.floor(b / 60)
         if (!bins.has(key)) bins.set(key, [])

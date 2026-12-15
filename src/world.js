@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { clamp, lerp } from './core.js'
+import { sculptRegions, clearRegion, regionalForest } from '../game/regions.js'
 import { sculptGorge, clearGorge, inGorge, gorgeX, gorgeZ, lip } from '../game/gorge-terrain.js'
 
 export const scene = new T.Scene()
@@ -46,15 +47,21 @@ export async function load(asset = (name) => '/maps/' + name) {
   ])
   heightField = new Int16Array(terrain)
   sculptGorge(heightField)
+  const paths = sculptRegions(heightField)
+  const pathsMap = new T.DataTexture(paths.data, paths.width, paths.depth)
+  pathsMap.magFilter = T.LinearFilter
+  pathsMap.minFilter = T.LinearMipmapLinearFilter
+  pathsMap.generateMipmaps = pathsMap.needsUpdate = true
+  uniforms.paths = { value: pathsMap }
   forest = new Float32Array(trees)
   let count = 0
   for (let i = 0; i < forest.length; i += 4) {
     const x = forest[i], z = forest[i + 1]
-    if (clearGorge(x, z) || (inGorge(x, z) && height(x, z) < 0)) continue
+    if (clearRegion(x, z) || clearGorge(x, z) || (inGorge(x, z) && height(x, z) < 0)) continue
     forest.copyWithin(count, i, i + 4)
     count += 4
   }
-  forest = forest.subarray(0, count)
+  forest = regionalForest(forest.subarray(0, count))
 }
 export function height(x, z) {
   const u = clamp(x + 1024, 0, 2047.999),
@@ -76,11 +83,30 @@ uniform sampler2D lightMapData,skyMap,rockMap,grassMap,soilMap,sandMap,cragMap,w
 uniform vec3 sun,lightTint,hazeColor;
 uniform vec4 skyState; // daylight, sunset, clouds, lightning
 uniform float mist, strike;
+#if defined(PLAYER) || defined(GRASS) || defined(HIKER)
+uniform mat4 stoneLight;
+uniform highp sampler2DShadow stoneDepth;
+float sunshine(vec3 p){
+  if(p.x < -435. || p.x > 121. || abs(p.z)>145.) return 1.;
+  vec3 q=(stoneLight*vec4(p,1.)).xyz*.5+.5;
+  if(any(greaterThan(abs(q-.5),vec3(.498))))return 1.;
+  vec2 texel=1./vec2(textureSize(stoneDepth,0));
+  float lit=0.;
+  for(int i=0;i<2;i++) for(int j=0;j<2;j++)
+    lit+=texture(stoneDepth,vec3(q.xy+(vec2(float(i),float(j))-.5)*texel,q.z-.00017));
+  return lit*.25;
+}
+#endif
 vec3 lightDirection(){return sun.y < 0. ? -sun : sun;}
 float fogAmount(float dist,float altitude){
   return 1.-exp(-mist*dist*(.58+.56*exp(-max(altitude,0.)*.017)));
 }
-vec3 land(vec2 p){return texture2D(lightMapData,vec2(.5)+vec2(p.x,-p.y)/2049.).rgb;}
+vec3 land(vec2 p){
+  vec3 mask=texture2D(lightMapData,vec2(.5)+vec2(p.x,-p.y)/2049.).rgb;
+  float highland=1.-smoothstep(83.,111.,length((p-vec2(-306.,-24.))*vec2(1.,1.15)));
+  mask.rg=mix(mask.rg,vec2(.93,.08),highland*.91);
+  return mask;
+}
 vec3 air(vec3 col,vec3 p){
   vec3 ray=p-cameraPosition;
   float dist=length(ray);
@@ -130,7 +156,7 @@ export function terrain(build) {
     }`,
     `
     varying vec3 p,n;
-
+    uniform sampler2D paths;
     void main(){
       if(mirrorPass>.5 && p.y<0.) discard;
       vec3 N=normalize(n);
@@ -165,7 +191,13 @@ export function terrain(build) {
       base=mix(gravel,base,smoothstep(.27,1.25,p.y+.8*(grain-.45)));
       base*=mix(.6,1.,smoothstep(-.06,.27,p.y));
       #ifdef PLAYER
-        m.r*=1.-shade(p);
+        vec2 pathUV=(q+vec2(448.,128.))/vec2(512.,256.);
+        float path=texture2D(paths,pathUV+.002*(earth.rg-.4)).a;
+        float area=1.-smoothstep(.85,1.,length((q-vec2(-306.,-24.))/vec2(116.,96.)));
+        float village=1.-smoothstep(.6,1.,length((q-vec2(-36.,52.))/vec2(95.,88.)));
+        base*=mix(vec3(1.),vec3(1.05,1.28,.86),max(area,village)*(1.-cliff));
+        base=mix(base,mix(gravel*vec3(1.21,.98,.78),earth,.27),smoothstep(.18,.97,path+.36*(grain-.45))*smoothstep(.24,1.,p.y));
+        m.r*=sunshine(p+N*.17)*(1.-shade(p));
       #endif
       vec3 lit=base*daylight(N,m.r)*(1.-m.g*.41);
       lit=mix(lit,vec3(.93,.96,1.),snow*.22);
@@ -246,6 +278,8 @@ export function sky() {
       c+=vec3(1.,.79,.49)*(.21*pow(halo,20.)+.52*pow(halo,490.)+pow(halo,8000.))*day;
       vec3 clouds=(.23+photo*.62)*vec3(.84,.92,1.)*lightTint;
       c=mix(c,clouds,cloud);
+      vec3 highlights=max(c-.79,vec3(0.));
+      c=min(c,vec3(.79))+.225*(1.-exp(-highlights/.225));
       c=mix(c,hazeColor,exp(-y*mix(17.,2.,clamp(mist*50.,0.,1.))));
       if(skyState.w>0.){
         float x=atan(d.z,-d.x)-strike;

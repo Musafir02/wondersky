@@ -12,6 +12,7 @@ import { survey } from './trails.js'
 import { shadowPass } from './light.js'
 import { soundscape } from './audio.js'
 import { makeGorge } from './gorge.js'
+import { makeRegions } from './settlements.js'
 
 const status = document.getElementById('loading')
 async function play() {
@@ -45,6 +46,7 @@ async function play() {
   const solids = []
   rocks(solids)
   makeGorge(solids)
+  const shadeRegions = makeRegions(renderer, solids, compact)
   const climate = atmosphere(compact)
   const hiker = await makeHiker(scene, asset('Mixamo.glb'))
   const castShadow = shadowPass(renderer, scene, hiker.avatar)
@@ -101,6 +103,7 @@ async function play() {
       -Math.cos(player.heading) * wake,
     )
     castShadow(player)
+    shadeRegions()
     const collected = route.tick(player, time)
     if (collected) hud.announce(collected)
     hud.paint()
