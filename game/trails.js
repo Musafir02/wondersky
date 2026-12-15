@@ -1,0 +1,142 @@
+import * as T from 'three'
+import { height } from '../src/world.js'
+
+export const trails = [
+  {
+    name: 'Willow Bend',
+    zone: 'River valley',
+    x: -12,
+    z: 57,
+    entry: [-12.2, 104, 0.068],
+    note: 'Follow the grassy west bank upstream to the bend.',
+  },
+  {
+    name: 'Elk Meadow',
+    zone: 'Grasslands',
+    x: -144,
+    z: 15,
+    entry: [-96, 69, -0.73],
+    note: 'Find the flag in the open grass west of the river.',
+  },
+  {
+    name: 'Cedar Hollow',
+    zone: 'Fir forest',
+    x: 58,
+    z: 51,
+    entry: [61, 92, -0.11],
+    note: 'Follow the clearing through the eastern stand of firs.',
+  },
+  {
+    name: 'Granite Rise',
+    zone: 'Rocky ridges',
+    x: -316,
+    z: 90,
+    entry: [-270, 127, -0.85],
+    note: 'Follow the shoulder above the meadow toward the western mountains.',
+  },
+  {
+    name: 'Icefall Pass',
+    zone: 'Snow range',
+    x: 439,
+    z: -664,
+    entry: [483, -631, -0.94],
+    note: 'Cross the northeast snowfield. Approach steep slopes at an angle.',
+  },
+  {
+    name: 'Saltwind Point',
+    zone: 'Coast',
+    x: -71,
+    z: 248,
+    entry: [-99, 238, 2.46],
+    note: 'Head southeast to the bluff where the river meets the sea.',
+  },
+]
+const key = 'alder.survey.1'
+function loadProgress() {
+  try {
+    const data = JSON.parse(localStorage.getItem(key))
+    if (data && Array.isArray(data.visited)) return data
+  } catch {}
+  return { visited: [], active: 0 }
+}
+export function survey(scene) {
+  const saved = loadProgress()
+  const visited = new Set(saved.visited.filter((i) => trails[i]))
+  let active =
+    trails[saved.active] && !visited.has(saved.active)
+      ? saved.active
+      : trails.findIndex((_, i) => !visited.has(i))
+  const poles = []
+  const wood = new T.MeshStandardMaterial({ color: 0x715033 })
+  const ivory = new T.MeshStandardMaterial({ color: 0xf9e9bb })
+  for (const [i, point] of trails.entries()) {
+    const pole = new T.Group()
+    pole.position.set(point.x, height(point.x, point.z) - 0.32, point.z)
+    const stick = new T.Mesh(new T.CylinderGeometry(0.033, 0.075, 3.68, 10), wood)
+    stick.position.y = 1.84
+    pole.add(stick)
+    const stripe = new T.Mesh(new T.CylinderGeometry(0.067, 0.069, 0.14, 12), ivory)
+    stripe.position.y = 1.68
+    pole.add(stripe)
+    const flag = new T.Mesh(
+      new T.PlaneGeometry(1.04, 0.57, 12, 2),
+      new T.MeshStandardMaterial({ color: visited.has(i) ? 0x55aba0 : 0xff721e, side: T.DoubleSide }),
+    )
+    flag.position.set(0.52, 3.31, 0)
+    pole.add(flag)
+    scene.add(pole)
+    poles.push(flag)
+  }
+  function save() {
+    try {
+      localStorage.setItem(key, JSON.stringify({ visited: [...visited], active }))
+    } catch {}
+  }
+  function tick(player, time) {
+    const collected = []
+    trails.forEach((point, i) => {
+      const vertices = poles[i].geometry.attributes.position
+      for (let k = 0; k < vertices.count; k++) {
+        const offset = vertices.getX(k) + 0.52
+        vertices.setZ(k, offset * 0.14 * Math.sin(offset * 7 - time * 4 + i))
+      }
+      vertices.needsUpdate = true
+      if (visited.has(i) || Math.hypot(point.x - player.x, point.z - player.z) > 4.2) return
+      visited.add(i)
+      collected.push(point)
+      poles[i].material.color.setHex(0x55aba0)
+    })
+    if (collected.length) {
+      if (visited.has(active)) active = trails.findIndex((_, i) => !visited.has(i))
+      save()
+      return collected[0]
+    }
+  }
+  return {
+    tick,
+    visited,
+    get active() {
+      return active
+    },
+    track(i) {
+      active = i
+      save()
+    },
+    restart() {
+      visited.clear()
+      poles.forEach((flag) => flag.material.color.setHex(0xff721e))
+      active = 0
+      save()
+    },
+  }
+}
+export function biome(p) {
+  if (p.y > 158) return 'Snow range'
+  if (p.z > 252 || (p.z > 190 && p.y < 11)) return 'Coast'
+  if (p.y > 35) return 'Rocky ridges'
+  if (!p.swim && p.x >= 48 && p.x <= 77 && p.z > 33 && p.z < 110) return 'Fir forest'
+  if (p.swim || Math.abs(p.x - 25 * Math.sin(p.z / 65) - 7 * Math.sin(p.z / 22)) < 37)
+    return 'River valley'
+  if (p.x > 35 || p.z < -65 || p.x < -198) return 'Fir forest'
+  return 'Grasslands'
+}

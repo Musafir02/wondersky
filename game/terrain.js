@@ -1,0 +1,78 @@
+import * as T from 'three'
+
+// Keep every border sample regardless of the interior spacing. Neighbours
+// can then switch detail independently, even on a near-vertical snow face.
+function patch(x, z, step, height) {
+  const positions = [],
+    normals = [],
+    indices = []
+  const grid = new Map()
+  function point(i, j) {
+    const key = i + j * 129
+    if (grid.has(key)) return grid.get(key)
+    const a = x + i,
+      b = z + j,
+      index = positions.length / 3
+    grid.set(key, index)
+    positions.push(a, height(a, b), b)
+    normals.push(height(a - 1, b) - height(a + 1, b), 2, height(a, b - 1) - height(a, b + 1))
+    return index
+  }
+  const size = 128
+  for (let i = 0; i < size; i += step)
+    for (let j = 0; j < size; j += step) {
+      if (step === 1 || (i > 0 && j > 0 && i + step < size && j + step < size)) {
+        const a = point(i, j),
+          b = point(i, j + step),
+          c = point(i + step, j),
+          d = point(i + step, j + step)
+        indices.push(a, b, c, b, d, c)
+        continue
+      }
+      const center = point(i + step / 2, j + step / 2)
+      function edge(a, b, dx, dz, outer) {
+        const increment = outer ? 1 : step
+        for (let k = 0; k < step; k += increment) {
+          indices.push(
+            center,
+            point(a + dx * k, b + dz * k),
+            point(a + dx * (k + increment), b + dz * (k + increment)),
+          )
+        }
+      }
+      edge(i, j, 0, 1, i === 0)
+      edge(i, j + step, 1, 0, j + step === size)
+      edge(i + step, j + step, 0, -1, i + step === size)
+      edge(i + step, j, -1, 0, j === 0)
+    }
+  const geom = new T.BufferGeometry()
+  geom.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+  geom.setAttribute('normal', new T.Float32BufferAttribute(normals, 3))
+  geom.setIndex(indices)
+  geom.computeBoundingSphere()
+  return geom
+}
+export function landscape(scene, mat, height) {
+  const tiles = []
+  for (let z = -1024; z < 512; z += 128)
+    for (let x = -1024; x < 1024; x += 128) {
+      tiles.push({ x, z, step: 0 })
+    }
+  return function update(pos) {
+    for (const tile of tiles) {
+      const { x, z } = tile
+      const distance = Math.max(0, Math.abs(pos.x - x - 64) - 64, Math.abs(pos.z - z - 64) - 64)
+      const step = distance < 24 ? 1 : distance < 135 ? 2 : distance < 350 ? 4 : 8
+      if (tile.step === step) continue
+      const geometry = patch(x, z, step, height)
+      if (tile.mesh) {
+        tile.mesh.geometry.dispose()
+        tile.mesh.geometry = geometry
+      } else {
+        tile.mesh = new T.Mesh(geometry, mat)
+        scene.add(tile.mesh)
+      }
+      tile.step = step
+    }
+  }
+}

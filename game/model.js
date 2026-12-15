@@ -1,0 +1,102 @@
+import * as T from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+
+// Retarget the game's joint rotations onto the rest axes of a local humanoid.
+// An embedded GLB never needs to contact a remote texture or buffer server.
+export async function loadModel(file, source) {
+  if (file.size > 48000000) throw Error('Choose a GLB under 48 MB.')
+  const manager = new T.LoadingManager()
+  manager.setURLModifier((url) => {
+    if (!/^(blob:|data:)/i.test(url)) throw Error('Embed all textures and geometry in the GLB.')
+    return url
+  })
+  const bytes = await file.arrayBuffer()
+  if (new DataView(bytes).getUint32(0, true) !== 0x46546c67) throw Error('Select a binary GLB model.')
+  const { scene } = await new GLTFLoader(manager).parseAsync(bytes, '')
+  const nodes = new Map()
+  scene.traverse((o) => {
+    const id = o.name
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '')
+      .replace(/^mixamorig[0-9]*/, '')
+    nodes.set(id, o)
+    o.layers.enable(2)
+    if (o.isSkinnedMesh) o.frustumCulled = false
+  })
+  const find = (...names) => names.map((n) => nodes.get(n)).find(Boolean)
+  const hips = find('hips', 'pelvis'),
+    spine = find('spine', 'chest'),
+    head = find('head')
+  const limbs = source.limbs.map((s, i) => {
+    const pre = i ? 'left' : 'right'
+    const node = (...names) => find(...names.map((n) => pre + n))
+    return {
+      s,
+      thigh: node('upleg', 'upperleg', 'thigh'),
+      shin: node('leg', 'lowerleg', 'shin'),
+      foot: node('foot'),
+      arm: node('arm', 'upperarm'),
+      elbow: node('forearm', 'lowerarm'),
+      hand: node('hand'),
+    }
+  })
+  if (!hips || !spine || !head || limbs.some((l) => Object.values(l).some((o) => !o)))
+    throw Error('Choose a Y-up humanoid GLB with Mixamo joint names, including feet and hands.')
+  const root = new T.Group(),
+    fit = new T.Group()
+  root.add(fit)
+  fit.add(scene)
+  const pos = (o) => o.getWorldPosition(new T.Vector3())
+  const right = pos(limbs[0].thigh).sub(pos(limbs[1].thigh))
+  fit.rotation.y = Math.atan2(right.z, right.x) + Math.PI
+  root.updateMatrixWorld(true)
+  const bounds = new T.Box3().setFromObject(scene, true)
+  const scale = 1.81 / (bounds.max.y - bounds.min.y)
+  if (!Number.isFinite(scale) || scale <= 0) throw Error('Empty model.')
+  const center = pos(hips)
+  fit.scale.setScalar(scale)
+  fit.position.set(-center.x, -center.y, -center.z).multiplyScalar(scale)
+  const hipHeight = (center.y - bounds.min.y) * scale
+  root.updateMatrixWorld(true)
+  const links = []
+  function link(node, target, child) {
+    const rest = node.getWorldQuaternion(new T.Quaternion())
+    if (child) {
+      const axis = pos(child).sub(pos(node)).normalize()
+      rest.premultiply(new T.Quaternion().setFromUnitVectors(axis, new T.Vector3(0, -1, 0)))
+    }
+    links.push({ node, target, rest })
+  }
+  link(hips, source.pelvis)
+  link(spine, source.body)
+  link(head, source.head)
+  for (const { s, thigh, shin, foot, arm, elbow, hand } of limbs) {
+    link(thigh, s.thigh, shin)
+    link(shin, s.shin, foot)
+    link(foot, s.boot)
+    link(arm, s.arm, elbow)
+    link(elbow, s.elbow, hand)
+  }
+  const q = new T.Quaternion(),
+    inv = new T.Quaternion()
+  function pose() {
+    root.position.y =
+      source.pelvis.position.y + (hipHeight - 0.896) * Math.max(0, 1 + source.pelvis.rotation.x)
+    for (const { node, target, rest } of links) {
+      node.parent.getWorldQuaternion(inv).invert()
+      target.getWorldQuaternion(q)
+      node.quaternion.copy(inv).multiply(q).multiply(rest)
+    }
+  }
+  function dispose() {
+    root.removeFromParent()
+    scene.traverse((o) => {
+      o.geometry?.dispose()
+      for (const mat of [o.material].flat().filter(Boolean)) {
+        for (const v of Object.values(mat)) if (v?.isTexture) v.dispose()
+        mat.dispose()
+      }
+    })
+  }
+  return { root, pose, dispose }
+}

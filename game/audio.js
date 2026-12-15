@@ -1,0 +1,80 @@
+export function soundscape() {
+  let context,
+    master,
+    air,
+    water,
+    noise,
+    stepAt = 0,
+    lastStep = 0,
+    airborne = false,
+    skid
+  const button = document.getElementById('sound')
+  function sound(type, freq, gain) {
+    const node = context.createBufferSource()
+    node.buffer = noise
+    const filter = context.createBiquadFilter()
+    filter.type = type
+    filter.frequency.value = freq
+    const level = context.createGain()
+    level.gain.value = gain
+    node.connect(filter).connect(level).connect(master)
+    return { node, filter, level: level.gain }
+  }
+  function setup() {
+    context = new AudioContext()
+    master = context.createGain()
+    master.connect(context.destination)
+    noise = context.createBuffer(1, 8 * context.sampleRate, context.sampleRate)
+    const a = noise.getChannelData(0)
+    for (let i = 0; i < a.length; i++) a[i] = 2 * Math.random() - 1
+    air = sound('lowpass', 540, 0.11)
+    water = sound('bandpass', 890, 0.032)
+    skid = sound('bandpass', 680, 0)
+    for (const layer of [air, water, skid]) {
+      layer.node.loop = true
+      layer.node.start()
+    }
+  }
+  button.onclick = async () => {
+    if (!context) setup()
+    const play = !button.classList.contains('on')
+    if (play) await context.resume()
+    else await context.suspend()
+    button.classList.toggle('on', play)
+    button.setAttribute('aria-label', play ? 'Mute sound' : 'Turn sound on')
+  }
+  return (player, time, paused, step) => {
+    if (context?.state !== 'running') return
+    const now = context.currentTime
+    master.gain.setTargetAtTime(paused ? 0 : 1, now, 0.08)
+    air.filter.frequency.value = 470 + 175 * Math.sin(time * 0.69)
+    const river = Math.abs(player.x - 25 * Math.sin(player.z / 65) - 7 * Math.sin(player.z / 22))
+    water.level.value =
+      0.13 * Math.max(0, Math.min(1, (51 - river) / 42, (270 + player.z) / 25), player.z > 210 ? 0.86 : 0)
+    skid.level.setTargetAtTime(player.sliding && player.grounded ? 0.018 * player.speed : 0, now, 0.035)
+    if (paused) return
+    const landed = airborne && (player.grounded || player.swim)
+    airborne = player.air
+    const contact = step !== lastStep
+    lastStep = step
+    if (
+      !landed &&
+      (player.sliding ||
+        player.air ||
+        player.climb ||
+        player.speed < 0.4 ||
+        (player.swim ? time < stepAt : !contact))
+    )
+      return
+    const wet = player.y < 0.04
+    const foot = sound(
+      'bandpass',
+      wet ? 1280 : landed ? 215 : 350 + Math.random() * 180,
+      landed ? 0.38 : 0.21,
+    )
+    foot.node.start(now, Math.random() * 4)
+    foot.level.exponentialRampToValueAtTime(0.001, now + (wet ? 0.46 : 0.16))
+    foot.node.stop(now + 0.5)
+    stepAt = time + 0.6
+  }
+}
