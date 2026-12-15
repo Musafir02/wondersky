@@ -70,53 +70,6 @@ function makeShadow(scene) {
   }
 }
 
-const climbStride = 1.06
-
-function holdOffset(cycle) {
-  const swing = cycle * 2 - 1
-  const step = swing < 0 ? 0.5 - cycle * 2 : swing * swing * (3 - 2 * swing) - 0.5
-  return step * climbStride / 2
-}
-
-// Solve in the plane of the climb. Each limb stays planted for half a
-// cycle, then lifts away from the rock to reach the next hold.
-function scramblePose(avatar, pelvis, body, head, limbs, angle, phase, weight) {
-  const blend = (current, target) => T.MathUtils.lerp(current, target, weight)
-  const up = sin(angle)
-  const across = cos(angle)
-  const sway = sin(phase)
-  const hipAlong = 0.39 - 0.032 * cos(2 * phase)
-  const hipOut = 0.56
-  const back = hipOut * up - hipAlong * across
-  avatar.translateZ(back * weight)
-  pelvis.position.y = blend(pelvis.position.y, hipAlong * up + hipOut * across)
-  const lean = PI / 2 - angle + 0.13
-  body.rotation.x = blend(body.rotation.x, -lean)
-  body.rotation.y = blend(body.rotation.y, -0.12 * sway)
-  body.rotation.z = blend(body.rotation.z, 0.085 * sway)
-  head.rotation.x = blend(head.rotation.x, lean * 0.74 + 0.24)
-  for (const { side, arm, elbow, thigh, shin, boot } of limbs) {
-    const cycle = (phase / tau + (side === 1 ? 0.5 : 0)) % 1
-    const lift = Math.max(0, -sin(cycle * tau))
-    const along = 0.05 + holdOffset(cycle) - hipAlong
-    const out = 0.14 + 0.13 * lift - hipOut
-    const knee = Math.acos(clamp(Math.hypot(along, out) / 0.841, 0, 1))
-    const leg = Math.atan2(along * across - out * up, -along * up - out * across) + knee
-    thigh.rotation.x = blend(thigh.rotation.x, leg)
-    shin.rotation.x = blend(shin.rotation.x, -2 * knee)
-    boot.rotation.x = blend(boot.rotation.x, Math.min(angle, 0.87) - leg + 2 * knee)
-
-    // The opposite hand reaches while this foot bears weight.
-    const reach = 0.99 + holdOffset((cycle + 0.5) % 1) - hipAlong - 0.445 * cos(0.13)
-    const palm = 0.055 + 0.1 * Math.max(0, sin(cycle * tau)) - hipOut + 0.445 * sin(0.13)
-    const bend = Math.acos(clamp(Math.hypot(reach, palm) / 0.65, 0, 1))
-    const aim = Math.atan2(reach * across - palm * up, -reach * up - palm * across)
-    arm.rotation.x = blend(arm.rotation.x, lean + aim - bend)
-    arm.rotation.z = blend(arm.rotation.z, side * 0.21)
-    elbow.rotation.x = blend(elbow.rotation.x, 2 * bend)
-  }
-}
-
 export async function makeHiker(scene, url) {
   const avatar = group(scene)
   const pelvis = group(avatar)
@@ -128,10 +81,18 @@ export async function makeHiker(scene, url) {
     const shin = group(thigh)
     return { side, arm, elbow: group(arm), thigh, shin, boot: group(shin) }
   })
-  const rig = { pelvis, body, head, limbs }
   const mixamo = await loadMixamo(url, uniforms)
   receiveSunlight(mixamo.root)
   avatar.add(mixamo.root)
+  // Capture the bind pose once, before the mixer plays the first clip.
+  const wallBones = new Map()
+  mixamo.root.traverse(bone => {
+    if (!bone.isBone) return
+    wallBones.set(bone.name.replace(/^mixamorig/, ''), {
+      bone, inverseBind: bone.getWorldQuaternion(new T.Quaternion()).invert(),
+    })
+  })
+  const rig = { pelvis, body, head, limbs, wallBones }
   const rockContact = mixamoClimbContact(mixamo.root, height)
   const feet = ['Left', 'Right'].map(side => mixamo.root.getObjectByName('mixamorig' + side + 'Foot'))
   const shadow = makeShadow(scene)
@@ -152,6 +113,7 @@ export async function makeHiker(scene, url) {
       receiveSunlight(model.root)
       custom?.dispose()
       custom = model
+      customClimb = 0
       customContact = climbContact(height, model.contacts.probes, model.contacts.chains)
       avatar.add(custom.root)
       mixamo.root.visible = false
@@ -178,18 +140,9 @@ export async function makeHiker(scene, url) {
     pace = 0,
     water = 0,
     lean = 0,
-    customClimb = 0,
-    wallTurn = 0
+    customClimb = 0
   function pose(player, time, dt) {
     const deck = onAqueduct(player)
-    if (custom) {
-      customContact.restore()
-      const step = customPose(player, time, dt, deck)
-      const climbing = player.climb || (player.grounded && customClimb > .12)
-      customContact.adjust(avatar, player, Boolean(climbing), deck, dt)
-      shadow(custom.feet, player.heading, player.y, player.lift, player.swim)
-      return step
-    }
     const { x, y, z, heading, lift, swim, wing, bank } = player
     const at = d => {
       const a = x + d * sin(heading), b = z - d * cos(heading)
@@ -202,11 +155,19 @@ export async function makeHiker(scene, url) {
     avatar.position.set(x, y, z)
     avatar.rotation.set(0, -heading, -.29 * bank * wing)
     rockContact.restore()
-    const step = mixamo.animate(player, dt, grade, at(Math.max(1.25, player.speed * .45)))
-    const wall = mixamo.root.userData.motion === 'Climbing Up Wall' ||
-      mixamo.root.userData.motion === 'Climbing Down Wall'
-    rockContact.adjust(avatar, player, Boolean(player.climb || (player.grounded && wall)), deck, dt)
-    shadow(feet, heading, y, lift, swim)
+    let step = mixamo.animate(player, dt, grade, at(Math.max(1.25, player.speed * .45)))
+    const { motion, wallPhase } = mixamo.root.userData
+    const wall = wallPhase !== undefined
+    const frame = wall ? 60 * (motion === 'Climbing Down Wall' ? 1 - wallPhase : wallPhase) : undefined
+    if (custom) {
+      customContact.restore()
+      customClimb = T.MathUtils.damp(customClimb, wall ? 1 : 0, 22, dt)
+      const customStep = customPose(player, time, dt)
+      if (!wall) step = customStep
+    }
+    const contact = customContact || rockContact
+    contact.adjust(avatar, player, Boolean(player.climb || (player.grounded && wall)), deck, dt, frame)
+    shadow(custom?.feet || feet, heading, y, lift, swim)
     return step
   }
   function customPose(
@@ -222,8 +183,6 @@ export async function makeHiker(scene, url) {
       duck: d = 0,
       hang: h = 0,
       scramble = 0,
-      grounded,
-      surfaceSpeed = 0,
       impact: k = 0,
       boost: b = 0,
       turn = 0,
@@ -234,7 +193,6 @@ export async function makeHiker(scene, url) {
     },
     time,
     dt,
-    deck,
   ) {
     const fx = sin(heading),
       fz = -cos(heading)
@@ -243,10 +201,7 @@ export async function makeHiker(scene, url) {
     // As the swimmer stands up in the shallows, ease the hips back
     // down to the riverbed at the same rate as the stroke fades out.
     avatar.position.set(x, swim || lift > 0 ? y : y + water * Math.max(0, waterLevel(x, z) - .18 - y), z)
-    const down = !deck && grounded && grade < -1.12 && speed > .3 && d < .1 && s < .1
-    customClimb = T.MathUtils.damp(customClimb, deck ? 0 : down ? 1 : scramble, 16, dt)
-    wallTurn = T.MathUtils.damp(wallTurn, down ? PI : 0, 18, dt)
-    avatar.rotation.y = -heading + wallTurn
+    avatar.rotation.y = -heading
     avatar.rotation.z = -0.29 * bank * wing
     pace = T.MathUtils.damp(pace, Math.min(1, speed / 0.98), 13, dt)
     water = T.MathUtils.damp(water, swim ? 1 : 0, 9, dt)
@@ -256,7 +211,7 @@ export async function makeHiker(scene, url) {
     const cadence = swim
       ? 0.54 + speed * 0.13
       : (speed / stride) * (1 - s) * (1 - 0.89 * clamp(lift * 4, 0, 1))
-    phase += dt * tau * T.MathUtils.lerp(cadence, Math.min(2.5, surfaceSpeed / climbStride), scramble)
+    phase += dt * tau * cadence
     const planted = Math.min(0.47, (0.51 + 0.18 * run) / stride)
     const swing = sin(phase) * pace * (1 - s)
     const drive = (1 - water) * (1 - wing) * (1 - s) * (1 - scramble)
@@ -383,10 +338,6 @@ export async function makeHiker(scene, url) {
       thigh.rotation.x += (bend ? 0.44 : 0) * h
       boot.rotation.x = blend(boot.rotation.x, -thigh.rotation.x - shin.rotation.x, s)
     }
-    if (customClimb > .001 && !deck && grounded) {
-      const angle = Math.atan(Math.max(.8, Math.abs(grade)))
-      scramblePose(avatar, pelvis, body, head, limbs, angle, phase, customClimb)
-    }
     if (wing > 0) {
       pelvis.rotation.y *= 1 - wing
       const glide = (a, b) => T.MathUtils.lerp(a, b, wing)
@@ -404,7 +355,7 @@ export async function makeHiker(scene, url) {
         boot.rotation.x = glide(boot.rotation.x, -0.14)
       }
     }
-    custom.pose()
+    custom.pose(customClimb)
     return Math.floor(phase / PI + planted)
   }
   return { avatar, pose, grip: (index, point) => (custom || mixamo).grip(index, point) }

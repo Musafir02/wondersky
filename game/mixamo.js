@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { wallSpeed, wallSprint } from './physics.js'
 import { waterLevel } from './alpine.js'
 import { gorgeX, gorgeZ } from './gorge-terrain.js'
 
@@ -13,14 +14,18 @@ function inPlace(clip) {
   for (let i = 0; i < hip.times.length; i++) {
     const t = hip.times[i] / clip.duration
     const j = i * 3
+    if (clip.name === 'Climbing Up Wall' || clip.name === 'Climbing Down Wall') {
+      // The two FBX takes share a 32 cm hip sway. Their wall planes sit
+      // at different depths. Keep the full weight transfer between holds.
+      v[j] -= 16
+      v[j + 1] += 88 - y - t * dy
+      v[j + 2] -= clip.name === 'Climbing Up Wall' ? 31 : 40
+      continue
+    }
     v[j] = clamp(v[j] - x - t * dx, -12, 12)
     v[j + 2] = clamp(v[j + 2] - z - t * dz, -9, 9)
     let h = v[j + 1]
     switch (clip.name) {
-      case 'Climbing Down Wall':
-      case 'Climbing Up Wall':
-        h = 88 + clamp(h - y - t * dy, -10, 10)
-        break
       case 'Climbing To Top':
         h = clamp(h - (y + dy * t) + 90, 62, 100)
         break
@@ -80,6 +85,7 @@ export function motionController(root, clips) {
     actions.set(clip.name, action)
   }
   let active, elapsed = 0, stride = 0, walkTime = 0, flight = 0, launch = ''
+  let wallTime = 0
   let lastSwim = false, lastAir = false, lastY, lastX, lastZ, lastSpeed = 0
   let landing = 0, shore = 0, turn = 0, cooldown = 0
   const weights = new Map()
@@ -151,7 +157,8 @@ export function motionController(root, clips) {
       cooldown = .75
     }
     if (air || swim || climb || sliding || low) landing = 0
-    const descending = grade < -1.12 && speed > .3 && !low
+    const wasDescending = !reset && root.userData.motion === 'Climbing Down Wall'
+    const descending = grade < -1.12 && (p.surfaceSpeed > .1 || wasDescending) && !low
     if (gliding) sample('Paragliding', undefined, dt, reset, clamp(p.bank ?? 0, -1, 1))
     else if (climb) play('Climbing To Top', .38 + 2.51 * climb.t)
     else if (swim) {
@@ -168,8 +175,17 @@ export function motionController(root, clips) {
       play('Running Slide', lerp(slide, 1.48, recover))
     } else if (landing) play('Hard Landing', .61 + (.76 - landing) * 2.24)
     else if (scramble > .5 || descending) {
-      stride += dt * Math.min(1.4, p.surfaceSpeed / 1.27)
-      play(descending ? 'Climbing Down Wall' : 'Climbing Up Wall', 2 * (stride % 1))
+      const name = descending ? 'Climbing Down Wall' : 'Climbing Up Wall'
+      const duration = actions.get(name).getClip().duration
+      // Each take starts with both hands on the wall. Walking cadence
+      // must not drop the climber into the middle of a reach.
+      if (reset || root.userData.wallPhase === undefined) wallTime = 0
+      else if (root.userData.motion !== name) wallTime = (1 - root.userData.wallPhase) * duration
+      const delta = dt * clamp(p.surfaceSpeed / wallSpeed, 0, wallSprint)
+      wallTime = (wallTime + delta) % duration
+      stride += delta / duration
+      play(name, wallTime)
+      root.userData.wallPhase = wallTime / duration
     } else if (low) {
       const sneak = speed < 1.25
       stride += dt * speed / (sneak ? 2.36 : 1.47)
@@ -186,6 +202,9 @@ export function motionController(root, clips) {
       const fast = speed > 5.65
       stride += dt * speed / (fast ? 3.02 : 3.32)
       play(fast ? 'Fast Run' : 'Running', (stride % 1) * (fast ? 16 / 30 : .7))
+    }
+    if (root.userData.motion !== 'Climbing Up Wall' && root.userData.motion !== 'Climbing Down Wall') {
+      root.userData.wallPhase = undefined
     }
     landing = Math.max(0, landing - dt)
     cooldown = Math.max(0, cooldown - dt)

@@ -65,32 +65,47 @@ export async function loadModel(file, source) {
   const sole = pos(foot).y + (center.y - bounds.min.y) * scale
   const standing = sole + (upper + lower) * .966
   const links = []
-  function link(node, target, child) {
+  function link(name, node, target, child) {
     const rest = node.getWorldQuaternion(new T.Quaternion())
+    const wall = source.wallBones?.get(name)
+    const correction = wall?.inverseBind.clone().multiply(rest)
     if (child) {
       const axis = pos(child).sub(pos(node)).normalize()
       rest.premultiply(new T.Quaternion().setFromUnitVectors(axis, new T.Vector3(0, -1, 0)))
     }
-    links.push({ node, target, rest })
+    links.push({ node, target, rest, wall, correction, localRest: node.quaternion.clone() })
   }
-  link(hips, source.pelvis)
-  link(spine, source.body)
-  link(head, source.head)
-  for (const { s, thigh, shin, foot, arm, elbow, hand } of limbs) {
-    link(thigh, s.thigh, shin)
-    link(shin, s.shin, foot)
-    link(foot, s.boot)
-    link(arm, s.arm, elbow)
-    link(elbow, s.elbow, hand)
+  link('Hips', hips, source.pelvis)
+  link('Spine', spine, source.body)
+  link('Head', head, source.head)
+  for (const [i, limb] of limbs.entries()) {
+    const { s, thigh, shin, foot, arm, elbow, hand } = limb
+    const side = i ? 'Left' : 'Right'
+    link(side + 'UpLeg', thigh, s.thigh, shin)
+    link(side + 'Leg', shin, s.shin, foot)
+    link(side + 'Foot', foot, s.boot)
+    link(side + 'Arm', arm, s.arm, elbow)
+    link(side + 'ForeArm', elbow, s.elbow, hand)
+    link(side + 'Hand', hand)
   }
-  const q = new T.Quaternion(),
-    inv = new T.Quaternion()
-  function pose() {
-    root.position.y = source.pelvis.position.y
-    for (const { node, target, rest } of links) {
+  const q = new T.Quaternion(), inv = new T.Quaternion()
+  const wallRotation = new T.Quaternion(), hipPosition = new T.Vector3()
+  function pose(wallWeight = 0) {
+    root.position.set(0, source.pelvis.position.y, 0)
+    if (wallWeight > .001) {
+      source.wallBones.get('Hips').bone.getWorldPosition(hipPosition)
+      root.position.lerp(root.parent.worldToLocal(hipPosition), wallWeight)
+    }
+    for (const { node, target, rest, wall, correction, localRest } of links) {
       node.parent.getWorldQuaternion(inv).invert()
-      target.getWorldQuaternion(q)
-      node.quaternion.copy(inv).multiply(q).multiply(rest)
+      if (target) {
+        target.getWorldQuaternion(q)
+        node.quaternion.copy(inv).multiply(q).multiply(rest)
+      } else node.quaternion.copy(localRest)
+      if (wall && wallWeight > .001) {
+        wall.bone.getWorldQuaternion(wallRotation)
+        node.quaternion.slerp(inv.multiply(wallRotation).multiply(correction), wallWeight)
+      }
     }
   }
   function dispose() {
@@ -108,7 +123,8 @@ export async function loadModel(file, source) {
   }
   const contacts = {
     probes: [{ bone: hips, radius: .14 }, { bone: spine, radius: .14 }, { bone: head, radius: .12 }],
-    chains: limbs.flatMap(({ arm, elbow, hand, finger, thigh, shin, foot, toe }) => [
+    // The wall clip's contact frames are ordered left side first.
+    chains: [...limbs].reverse().flatMap(({ arm, elbow, hand, finger, thigh, shin, foot, toe }) => [
       { upper: arm, lower: elbow, end: hand, tip: finger, radius: .045 },
       { upper: thigh, lower: shin, end: foot, tip: toe, radius: .065 },
     ]),

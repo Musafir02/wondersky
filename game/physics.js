@@ -3,6 +3,9 @@ import { clamp } from '../src/core.js'
 // Distances in metres, velocities in m/s. Slightly elevated game gravity keeps
 // a full-height leap short enough for a follow camera in tight terrain.
 export const gravity = 18.5
+// Both wall takes travel 126.387 cm in two seconds.
+export const wallSpeed = 1.26387 / 2
+export const wallSprint = 1.6
 const { sin, cos, atan2, hypot, exp } = Math
 const damp = (a, b, rate, h) => a + (b - a) * (1 - exp(-rate * h))
 const angleDelta = (a) => atan2(sin(a), cos(a))
@@ -130,14 +133,16 @@ function walk(p, wx, wz, sprint, gx, gz, h) {
     const drag = 1 + 0.81 * Math.max(0, uphill) + 0.43 * Math.max(0, uphill - 0.6) ** 2
     const pace = ((p.low ? 1.7 : sprint ? 7.72 : 4.45) * (1 + clamp(-uphill * 0.18, 0, 0.15))) / drag
     // Project the climbing speed along the slope onto the horizontal plane.
-    const climbPace = (sprint ? 2.65 : 1.65) / hypot(1, uphill)
-    const speed = pace + (climbPace - pace) * grip
-    // Keep the downhill drift on descents, where gravity helps the player.
+    const descent = p.low ? 0 : clamp((-uphill - 1) / .12, 0, 1)
+    const contact = Math.max(grip, descent)
+    const climbPace = wallSpeed * (sprint ? wallSprint : 1) / hypot(1, uphill)
+    const speed = pace + (climbPace - pace) * contact
+    // Retain downhill drift on loose slopes until the climber takes hold.
     const slope = hypot(gx, gz)
-    const slip = clamp((slope - 1.38) / 0.92, 0, 1) * clamp(-uphill, 0, 1)
+    const slip = clamp((slope - 1.38) / 0.92, 0, 1) * clamp(-uphill, 0, 1) * (1 - descent)
     const drift = (slip * 4.5) / Math.max(0.01, slope)
     const traction = speed * (1 - slip)
-    drive(p, wx * traction - gx * drift, wz * traction - gz * drift, 7.7 + 10 * grip, 34, h)
+    drive(p, wx * traction - gx * drift, wz * traction - gz * drift, 7.7 + 10 * contact, 34, h)
   }
 }
 

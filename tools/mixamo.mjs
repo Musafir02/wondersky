@@ -12,12 +12,19 @@ globalThis.FileReader = class {
   }
 }
 const folder = new URL('../../assts/', import.meta.url)
+const wallClips = new URL('./animations/', import.meta.url)
+const sources = new Map()
+for (const directory of [folder, wallClips]) {
+  for (const file of await readdir(directory)) {
+    if (file.endsWith('.fbx')) sources.set(file, new URL(file, directory))
+  }
+}
 const loader = new FBXLoader()
 let character
 const clips = []
-for (const file of (await readdir(folder)).sort()) {
-  if (!file.endsWith('.fbx') || ['Run To Dive.fbx', 'Flying.fbx'].includes(file)) continue
-  const bytes = await readFile(new URL(file, folder))
+for (const file of [...sources.keys()].sort()) {
+  if (['Run To Dive.fbx', 'Flying.fbx'].includes(file)) continue
+  const bytes = await readFile(sources.get(file))
   const fbx = loader.parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '')
   const clip = fbx.animations[0]
   clip.name = file.slice(0, -4)
