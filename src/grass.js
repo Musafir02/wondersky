@@ -1,17 +1,27 @@
 import * as T from 'three'
-import { height, meadowColor, scene, shader, uniforms } from './world.js'
-import { hash32, mulberry32 } from './core.js'
+import { camera, height, meadowColor, scene, shader, uniforms } from './world.js'
+import { hash32, lerp, mulberry32 } from './core.js'
 import { trestle, causeway } from '../game/blackpine.js'
 import { gorgeX, gorgeZ } from '../game/gorge-terrain.js'
 import { pathAt } from '../game/regions.js'
 import { inMeadow } from '../game/alpine.js'
 import { surfaceLevel } from '../game/terrain.js'
+import { brushShader } from './brush.js'
+
+const grain = new Uint8Array(256 * 256)
+
+export function fieldAt(x, z) {
+  const i = Math.floor(x), j = Math.floor(z)
+  const a = i & 255, b = (i + 1) & 255
+  const u = (j & 255) * 256, v = ((j + 1) & 255) * 256
+  return lerp(lerp(grain[u + a], grain[u + b], x - i),
+    lerp(grain[v + a], grain[v + b], x - i), z - j) / 255
+}
 
 function fieldGrain() {
   const random = mulberry32(440)
-  const pixels = new Uint8Array(256 * 256)
-  for (let i = 0; i < pixels.length; i++) pixels[i] = random() * 256
-  const map = new T.DataTexture(pixels, 256, 256, T.RedFormat)
+  for (let i = 0; i < grain.length; i++) grain[i] = random() * 256
+  const map = new T.DataTexture(grain, 256, 256, T.RedFormat)
   map.wrapS = map.wrapT = T.RepeatWrapping
   map.magFilter = T.LinearFilter
   map.minFilter = T.LinearMipmapLinearFilter
@@ -25,7 +35,7 @@ function meadowAtlas() {
   canvas.height = 256
   const ctx = canvas.getContext('2d')
   const random = mulberry32(142)
-  const shades = ['#afbb88', '#c1cb8a', '#99b37d', '#eef2af', '#bfc781', '#8aa478']
+  const shades = ['#acc097', '#d0d1a2', '#91ac8c', '#ecedba', '#c1c28c', '#849d81']
   for (let kind = 0; kind < 4; kind++) {
     ctx.save()
     ctx.translate(kind * 256, 0)
@@ -33,8 +43,8 @@ function meadowAtlas() {
     ctx.rect(3, 2, 250, 254)
     ctx.clip()
     const reed = kind === 3
-    const count = [76, 118, 89, 33][kind]
-    const spread = [108, 54, 69, 34][kind]
+    const count = [111, 144, 107, 33][kind]
+    const spread = [139, 81, 88, 34][kind]
     for (let i = 0; i < count; i++) {
       const x = 8 + random() * 240
       const bend = (random() - .5) * spread + Math.sin(x * .076 + kind) * 9
@@ -43,10 +53,10 @@ function meadowAtlas() {
       const width = [1.24, .78, .93, 2.7][kind] * (.84 + random() * 1.94)
       ctx.fillStyle = shades[Math.floor(random() * shades.length)]
       ctx.globalAlpha = (.7 + random() * .3) * edge
-      const foot = 256 - random() * 37
+      const foot = 260 - random() * 16
       ctx.beginPath()
       ctx.moveTo(x - width, foot)
-      const arch = kind === 0 ? 1.01 : .78
+      const arch = (kind === 0 ? 1.09 : .8) + .3 * random()
       ctx.quadraticCurveTo(x - width * .45, 256 - length * arch, x + bend, 256 - length)
       ctx.quadraticCurveTo(x + width * .45, 256 - length * (arch - .064), x + width * .25, foot)
       ctx.fill()
@@ -63,19 +73,28 @@ function meadowAtlas() {
       }
     }
     if (kind === 2) {
-      for (let i = 0; i < 7; i++) {
-        const x = 25 + random() * 196, y = 12 + random() * 42
+      for (let i = 0; i < 10; i++) {
+        const x = 25 + random() * 196, y = 8 + random() * 51
         const lean = random() * 50 - 25
-        ctx.strokeStyle = '#e3cf83'
-        ctx.lineWidth = 1
+        ctx.strokeStyle = '#c2b684'
+        ctx.lineWidth = 1.15
         ctx.beginPath()
         ctx.moveTo(x - lean, 254)
         ctx.quadraticCurveTo(x - lean, 92, x, y)
         ctx.stroke()
-        ctx.fillStyle = '#dfdfae'
-        ctx.beginPath()
-        ctx.ellipse(x, y, 1.45, 9, lean * .013, 0, 2 * Math.PI)
-        ctx.fill()
+        ctx.fillStyle = i % 3 ? '#e1ccb0' : '#bf9c99'
+        for (let n = 0; n < 11; n++) {
+          const side = n % 2 ? 1 : -1
+          const dx = side * (.5 + random() * n * .69)
+          const joint = x - lean * n * .016
+          ctx.beginPath()
+          ctx.moveTo(joint, y + n * 3 + 7)
+          ctx.lineTo(joint + dx, y + n * 3)
+          ctx.stroke()
+          ctx.beginPath()
+          ctx.ellipse(joint + dx, y + n * 3, 1.15, 3.3, side * .46, 0, 2 * Math.PI)
+          ctx.fill()
+        }
       }
     }
     ctx.restore()
@@ -86,22 +105,32 @@ function meadowAtlas() {
 }
 
 function blades() {
-  const vertices = [], indices = []
-  for (let i = 0; i < 7; i++) {
-    const angle = i * 2.4
+  const vertices = [], indices = [], tones = []
+  const random = mulberry32(362)
+  for (let i = 0; i < 12; i++) {
+    const angle = i * 2.4 + random() * .6
     const x = Math.sin(angle), z = Math.cos(angle)
-    const h = .58 + .43 * Math.abs(z)
-    const root = .19 + .67 * (i % 4) / 3
+    const h = .56 + .57 * random()
+    const root = .08 + .49 * random()
+    const lean = .11 + random() * .46
+    const thickness = .008 + random() * .012
+    const tone = .69 + random() * .59
     const start = vertices.length / 3
-    for (const [radius, width, y] of [[root, .019, 0], [root + .065, .011, h * .64]]) {
+    for (const t of [0, .4, .75]) {
+      const radius = root + lean * t * t
+      const width = thickness * (1 - t * .7)
+      const y = h * t
       vertices.push(x * radius - z * width, y, z * radius + x * width)
       vertices.push(x * radius + z * width, y, z * radius - x * width)
+      tones.push(tone * .86, tone * 1.08)
     }
-    vertices.push(x * (root + .28), h, z * (root + .28))
-    for (const index of [0, 1, 2, 2, 1, 3, 2, 3, 4]) indices.push(start + index)
+    vertices.push(x * (root + lean), h, z * (root + lean))
+    tones.push(tone)
+    for (const index of [0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5, 4, 5, 6]) indices.push(start + index)
   }
   const geometry = new T.BufferGeometry()
   geometry.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
+  geometry.setAttribute('tone', new T.Float32BufferAttribute(tones, 1))
   geometry.setIndex(indices)
   return geometry
 }
@@ -118,7 +147,11 @@ function grassBatch(capacity, layer, game) {
   const material = shader(
     `
     attribute vec4 root,traits;
+    #ifdef BLADES
+      attribute float tone;
+    #endif
     ${meadowColor}
+    ${brushShader}
     varying vec3 p,light,haze;
     varying vec2 st;
     varying float cutoff;
@@ -131,10 +164,10 @@ function grassBatch(capacity, layer, game) {
       #ifdef BLADES
         float fade=1.-smoothstep(4.5,7.95,dist);
       #elif defined(SHORT_GRASS)
-        float fade=(1.-smoothstep(6.+seed*3.,15.9,dist))*step(kind,2.);
+        float fade=(1.-smoothstep(8.+seed*3.,15.9,dist))*step(kind,2.);
         kind=step(.41,fract(seed*23.));
       #else
-        float fade=1.-smoothstep(8.+seed*4.,17.+seed*7.,dist);
+        float fade=1.-smoothstep(10.+seed*5.,17.+seed*7.,dist);
         if(seed<.2) fade=1.-smoothstep(14.+seed*30.,32.+seed*40.,dist);
         if(seed<.04) fade=1.-smoothstep(31.+seed*450.,72.+seed*600.,dist);
       #endif
@@ -143,20 +176,22 @@ function grassBatch(capacity, layer, game) {
         return;
       }
       float phase=dot(base,vec2(.46,.23))-clockTime*1.65;
-      float gust=.28+.41*sin(phase)+.25*sin(phase*.57+base.y*.36+clockTime*.61);
-      float sway=(gust*.24+.034*sin(seed*31.+phase*2.3)+.12*(seed-.5))*(1.-.7*canopy);
+      float gust=.27+.39*sin(phase)+.31*sin(phase*.57+base.y*.36-clockTime*.61);
+      float sway=(gust*(.23+.12*skyState.z)+.036*sin(seed*31.+phase*2.3)+.23*(seed-.5))*(1.-.7*canopy);
       #ifdef BLADES
         float t=position.y;
         float angle=seed*6.283;
         vec2 spread=mat2(cos(angle),sin(angle),-sin(angle),cos(angle))*position.xz;
-        vec2 offset=spread*root.w;
+        vec2 offset=spread*min(.55,root.w);
+        sway+=.05*sin(phase*2.7+tone*15.);
       #else
         float t=uv.y;
         vec2 side=normalize(vec2(cameraPosition.z-base.y,base.x-cameraPosition.x)+.00001);
-        float width=kind>2.5?.42:mix(.54,.76,fract(seed*17.))*smoothstep(.02,.28,root.w);
+        float width=kind>2.5?.42:mix(.59,.83,fract(seed*17.))*smoothstep(.015,.19,root.w);
         #ifdef SHORT_GRASS
-          vec2 offset=vec2(.21,.21)+side*position.x*width*1.13;
-          fade*=.52+.23*fract(seed*39.);
+          vec2 offset=vec2(.18,.19)+side*position.x*width*1.08;
+          offset+=vec2(side.y,-side.x)*t*(.12+.12*fract(seed*27.));
+          fade*=.53+.28*fract(seed*39.);
         #else
           width*=1.+.68*smoothstep(12.,23.,dist)+1.37*smoothstep(23.,46.,dist);
           vec2 offset=side*position.x*width;
@@ -165,27 +200,45 @@ function grassBatch(capacity, layer, game) {
         st=vec2((clamp(across,.012,.988)+kind)*.25,uv.y);
         cutoff=mix(.21,.11,smoothstep(3.,17.,dist))+.13*(1.-fade);
       #endif
+      float lift=root.w*t*fade;
+      float press=0.;
+      #ifdef GAME
+        if(dist<15. && t>0.){
+          vec2 foot=base;
+          #ifdef SHORT_GRASS
+            foot+=vec2(.18,.19);
+          #elif defined(BLADES)
+            foot+=offset*.55;
+          #endif
+          vec3 bend=contactAt(vec3(foot.x,root.y,foot.y));
+          press=bend.z;
+          offset+=bend.xy*lift*(.61+.32*t);
+          lift*=1.-.91*press*press;
+        }
+      #endif
       float rise=dot(offset,traits.zw);
-      offset+=vec2(1.,.38)*sway*root.w*t*t;
-      p=root.xyz+vec3(offset.x,rise+root.w*t*fade,offset.y);
+      offset+=vec2(1.,.38)*sway*root.w*t*t*(1.-press);
+      p=root.xyz+vec3(offset.x,rise+lift,offset.y);
       vec3 mask=land(base);
       float direct=mask.r*(1.-.58*canopy);
       #ifdef GAME
         if(dist<50.) direct*=mix(sunshine(root.xyz+vec3(0.,.2,0.)),1.,smoothstep(37.,50.,dist));
       #endif
-      vec3 leaf=normalize(vec3(sin(seed*38.)*.19,.96,cos(seed*38.)*.19));
+      vec3 leaf=normalize(vec3(sin(seed*38.)*.41-traits.z,.87,cos(seed*38.)*.41-traits.w));
       float back=max(0.,dot(normalize(root.xyz-cameraPosition),sun));
-      light=daylight(leaf,direct)+vec3(.48,.39,.12)*back*back*t*direct*skyState.x*(1.-skyState.z);
+      light=daylight(leaf,direct)+vec3(.43,.41,.22)*back*back*t*direct*skyState.x*(1.-skyState.z);
       vec3 grass=meadowTint(base,mask.b);
       if(kind<.5) grass*=vec3(.85,.95,1.06);
-      if(kind==2.) grass*=vec3(1.13,1.025,1.08);
+      if(kind==2.) grass*=vec3(1.08,.97,1.05);
       if(kind==3.) grass*=vec3(.81,.91,.83);
-      float distanceMix=smoothstep(4.,18.,dist);
-      vec3 gradient=mix(vec3(.68,.76,.68),vec3(1.75,1.45,1.83),t);
-      light*=grass*mix(gradient,vec3(1.24),distanceMix*.82);
-      light*=(.93+.14*fract(seed*15.))*(1.-.32*mask.g);
+      float distanceMix=smoothstep(6.,30.,dist);
+      vec3 gradient=mix(vec3(.41,.49,.57),vec3(1.86,1.69,1.84),t);
+      light*=grass*mix(gradient,vec3(1.16),distanceMix*.77);
+      light*=1.-.29*press;
+      light*=(.84+.31*fract(seed*15.))*(1.-.32*mask.g);
+      light*=1.+.12*(1.-direct)*skyState.x*(1.-skyState.z);
       #ifdef BLADES
-        light*=vec3(.80,.87,.60);
+        light*=vec3(.77,.83,.65)*tone;
       #endif
       vec4 atmosphere=atmosphereAt(p);
       light*=lightTint*atmosphere.w;
@@ -224,6 +277,18 @@ function grassBatch(capacity, layer, game) {
       buffer.array.set(chunk, geometry.instanceCount * 8)
       geometry.instanceCount += chunk.length / 8
     },
+    appendVisible(chunk, view, bounds) {
+      for (let k = 0; k < chunk.length; k += 8) {
+        const x = chunk[k], y = chunk[k + 1], z = chunk[k + 2], h = chunk[k + 3]
+        bounds.center.set(x, y, z)
+        if (bounds.center.distanceToSquared(camera.position) >= 64) continue
+        bounds.center.y += h * .5
+        bounds.radius = h * 1.42
+        if (!view.intersectsSphere(bounds)) continue
+        const target = geometry.instanceCount++ * 8
+        for (let n = 0; n < 8; n++) buffer.array[target + n] = chunk[k + n]
+      }
+    },
     reset() {
       geometry.instanceCount = 0
     },
@@ -248,10 +313,11 @@ export function structure(x, z) {
 function scatter(i, j, side, canopyAt, density) {
   const random = mulberry32(hash32(i, j))
   const cells = side * side
+  const shift = Math.floor(random() * cells)
   const data = new Float32Array(density * 8)
   let offset = 0
   for (let k = 0; k < density; k++) {
-    const cell = (k * 137) % cells
+    const cell = (k * 137 + shift) % cells
     const x = i * 8 + (cell % side + .1 + .8 * random()) * 8 / side
     const z = j * 8 + (Math.floor(cell / side) + .1 + .8 * random()) * 8 / side
     const seed = (k + random()) / cells
@@ -265,21 +331,31 @@ function scatter(i, j, side, canopyAt, density) {
     const slope = dx * dx + dz * dz
     if (slope > .19) continue
     const canopy = canopyAt(x, z)
-    const patch = .5 + .25 * Math.sin(x * .68 + z * .33) + .25 * Math.sin(z * 1.04 - x * .27)
+    const patch = fieldAt(x * .31, z * .31)
     const reed = bank < .66
     if (reed && (patch < .47 || slope > .095)) continue
-    if (random() < canopy * .70 + Math.max(0, slope - .08) * 3 + trail * .72) continue
-    let h = (.26 + size * .22) * (.84 + .41 * patch) * (1 - .46 * canopy) * (1 - trail)
-    const dry = .5 + .27 * Math.sin(x * .16 + z * .09) + .23 * Math.cos(z * .18 - x * .07)
-    let kind = random() < .24 + .5 * canopy ? 0 : 1
+    const growth = fieldAt(x * .085 + 4, z * .085 + 12)
+    const dry = fieldAt(x * .052, z * .052)
+    const tall = T.MathUtils.smoothstep(.63 * growth + .37 * patch, .25, .84)
+    if (random() < canopy * .52 + Math.max(0, slope - .08) * 3 + trail * .72 + .18 * (1 - tall) ** 3) continue
+    const elk = Math.hypot((x + 106) / 14, (z - 59 - (x + 106) * .32) / 7)
+    const bankGrass = Math.hypot((x + 10) / 5, (z - 82) / 16)
+    const stand = 1 - T.MathUtils.smoothstep(Math.min(elk, bankGrass) + .46 * (patch - .5), .49, 1.14)
+    const wild = T.MathUtils.smoothstep(.72 * growth + .28 * patch, .64, .84)
+    const heightMix = Math.max(stand, wild) * (1 - T.MathUtils.smoothstep(slope, .035, .14))
+    const tallStand = heightMix * (1 - T.MathUtils.smoothstep(canopy, .05, .45)) * (1 - T.MathUtils.smoothstep(trail, 0, .23))
+    let h = (.22 + size * .18 + tall * (.21 + size * .31)) * (1 - .48 * canopy) * (1 - trail)
+    let kind = random() < .46 + .5 * canopy - .35 * tall ? 0 : 1
     if (reed) {
       kind = 3
-      h = .45 + size * .52
-    } else if (random() < .04 + .52 * dry * dry * Math.min(1, bank * .46) && canopy < .36) {
+      h = .48 + size * .55 + .5 * tallStand
+    } else if (tallStand > 0) {
+      h = lerp(h, .94 + .53 * size + .14 * patch, tallStand)
+      if (random() < .46 * tallStand) kind = 2
+    } else if (random() < (.07 + .54 * dry) * tall && canopy < .36) {
       kind = 2
-      h *= 1.16
+      h *= 1.25
     }
-    if (!reed) h *= .86 + .32 * dry
     data[offset++] = x
     data[offset++] = y - .042
     data[offset++] = z
@@ -296,7 +372,7 @@ export function groundCover(game, canopyAt) {
   uniforms.meadowMap = { value: meadowAtlas() }
   uniforms.fieldGrain = { value: fieldGrain() }
   const compact = matchMedia('(pointer:coarse)').matches
-  const side = compact ? 17 : 19
+  const side = compact ? 19 : 22
   const density = side * side
   const cache = new Map()
   const offsets = []
@@ -315,10 +391,14 @@ export function groundCover(game, canopyAt) {
   const tufts = grassBatch(capacity, 'tufts', game)
   const low = grassBatch(25 * density, 'short', game)
   const detail = compact ? null : grassBatch(9 * density, 'blades', game)
-  return function update(u, v) {
+  const nearby = []
+  const view = new T.Frustum()
+  const projection = new T.Matrix4()
+  const bounds = new T.Sphere()
+  function stream(u, v) {
     tufts.reset()
     low.reset()
-    detail?.reset()
+    nearby.length = 0
     for (const { i, j, distance, count } of offsets) {
       const key = ((u + i) * 512 + v + j) * 512 + count
       const chunk = cache.get(key) ?? scatter(u + i, v + j, side, canopyAt, count)
@@ -326,11 +406,18 @@ export function groundCover(game, canopyAt) {
       cache.set(key, chunk)
       tufts.append(chunk)
       if (distance < 16) low.append(chunk)
-      if (distance === 0) detail?.append(chunk)
+      if (distance === 0) nearby.push(chunk)
     }
     while (cache.size > offsets.length * 1.5) cache.delete(cache.keys().next().value)
     tufts.upload()
     low.upload()
-    detail?.upload()
+  }
+  return function update(u, v, changed) {
+    if (changed) stream(u, v)
+    if (!detail) return
+    view.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+    detail.reset()
+    for (const chunk of nearby) detail.appendVisible(chunk, view, bounds)
+    detail.upload()
   }
 }

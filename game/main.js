@@ -1,7 +1,8 @@
 import { eastScenery } from './east-scenery.js'
 import { alpineScenery } from './alpine-scenery.js'
 import * as T from 'three'
-import { scene, camera, load, terrain, sky, uniforms } from '../src/world.js'
+import { scene, camera, load, terrain, height, sky, uniforms } from '../src/world.js'
+import { vegetationContact } from '../src/brush.js'
 import { plants, rocks } from '../src/plants.js'
 import { water } from '../src/water.js'
 import { landscape } from './terrain.js'
@@ -48,8 +49,9 @@ async function play() {
   const ground = terrain(landscape)
   sky()
   const reflect = water(renderer, true)
-  const cover = plants(true)
   const solids = []
+  const brush = vegetationContact(uniforms)
+  const cover = plants(true, solids)
   const contacts = groundContacts()
   rocks(solids, contacts)
   makeGorge(solids)
@@ -100,6 +102,7 @@ async function play() {
     const steps = Math.ceil(dt / 0.025)
     for (let i = 0; i < steps; i++) game.step(dt / steps, time)
     game.follow()
+    brush(player, dt, height(player.x, player.z))
     ground(player)
     contacts.update(camera.position)
     cover()
@@ -132,6 +135,7 @@ async function play() {
     }
     renderer.render(scene, camera)
     frames++
+    hud.recordFrame(frames)
   }
   document.getElementById('hud').hidden = false
   tick()

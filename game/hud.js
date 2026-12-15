@@ -108,6 +108,38 @@ export async function setupHud(controls, survey, asset, climate) {
   const arrow = get('mini').querySelector('i')
   const compassCtx = get('compass').getContext('2d')
   const panel = get('panel')
+  const meter = get('fps')
+  const reading = meter.querySelector('b')
+  const showFps = get('showFps')
+  const fpsKey = 'wondersky.showFps'
+  let sampleStart = null, firstFrame = 0
+  function resetMeter() {
+    sampleStart = null
+    reading.textContent = '–'
+  }
+  function recordFrame(frame) {
+    if (meter.hidden) return
+    const now = performance.now()
+    if (sampleStart !== null) {
+      const elapsed = now - sampleStart
+      if (elapsed < 500) return
+      reading.textContent = Math.round((frame - firstFrame) * 1000 / elapsed)
+    }
+    sampleStart = now
+    firstFrame = frame
+  }
+  try {
+    showFps.checked = localStorage.getItem(fpsKey) !== 'false'
+  } catch {}
+  meter.hidden = !showFps.checked
+  showFps.onchange = () => {
+    meter.hidden = !showFps.checked
+    resetMeter()
+    try {
+      localStorage.setItem(fpsKey, String(showFps.checked))
+    } catch {}
+  }
+  document.addEventListener('visibilitychange', resetMeter)
   const atlas = get('atlas')
   const player = controls.player
   const marker = get('marker')
@@ -280,6 +312,7 @@ export async function setupHud(controls, survey, asset, climate) {
     climate.showTime()
     controls.clear()
     paused = true
+    resetMeter()
     pauseOnUnlock = false
     if (document.pointerLockElement) document.exitPointerLock()
     atlas.hidden = !showMap
@@ -348,6 +381,7 @@ export async function setupHud(controls, survey, asset, climate) {
       open(false)
     }
     if (e.code === 'KeyV') get('sound').click()
+    if (e.code === 'KeyF' && !e.ctrlKey && !e.metaKey && !e.altKey) showFps.click()
   })
   function announce(p) {
     refresh()
@@ -423,6 +457,7 @@ export async function setupHud(controls, survey, asset, climate) {
   if (start === '2') beginLoop(forestWalk)
   return {
     get hiking() { return leg !== null },
+    recordFrame,
     paint,
     announce,
     get paused() {

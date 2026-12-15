@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { camera, scene, shader, uniforms } from './world.js'
 import { mulberry32 } from './core.js'
+import { brushShader } from './brush.js'
 
 function needles() {
   const canvas = document.createElement('canvas')
@@ -100,6 +101,7 @@ function spruce(type, simple) {
 }
 
 const branch = `
+${brushShader}
 attribute vec4 root;
 attribute float tone,bend;
 varying vec2 st;
@@ -122,6 +124,14 @@ void main(){
   float y=position.y-bend*(1.-smoothstep(12.,21.+seed*9.,d));
   if(h<5.) y=pow(max(y,0.),1.38);
   p=base+h*vec3(radial.x,y,radial.y);
+  #if defined(GAME) || defined(CAST)
+    if(uv.y>0. && abs(p.y-brushCenter.y)<4.){
+      vec3 contact=contactAt(p);
+      float flex=uv.y*(.30+.09*sin(clockTime*12.+seed*57.));
+      p.xz+=contact.xy*flex;
+      p.y-=contact.z*flex*.47;
+    }
+  #endif
   st=uv;
   #ifdef CAST
     cutoff=.23;

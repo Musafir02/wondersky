@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { forest, height as terrainHeight, camera } from '../src/world.js'
+import { height as terrainHeight, camera } from '../src/world.js'
 import { surfaceAt, constrainGorge, caveWidth, gorgeX, gorgeZ } from './gorge-terrain.js'
 import { clamp } from '../src/core.js'
 import { waterLevel, launch } from './alpine.js'
@@ -30,12 +30,6 @@ export function controls(canvas, obstacles) {
         if (!cells.has(key)) cells.set(key, [])
         cells.get(key).push(item)
       }
-  }
-  for (let i = 0; i < forest.length; i += 4) {
-    const x = forest[i],
-      z = forest[i + 1],
-      h = forest[i + 2]
-    if (h > 4) add({ x, z, r: h * 0.012, top: terrainHeight(x, z) + h })
   }
   obstacles.forEach(add)
   const keys = new Set()
@@ -184,9 +178,9 @@ export function controls(canvas, obstacles) {
         const cell = cells.get(i * 512 + j)
         if (!cell) continue
         for (const o of cell) {
-          if (o.top <= y + stepHeight) continue
+          if (o.top <= y + stepHeight || o.bottom > y + 1.6) continue
           if (o.halfX) {
-            if (o.bottom > y + 1.6 || i !== a || j !== b) continue
+            if (i !== a || j !== b) continue
             const [u, v] = local(o, x, z)
             const dx = o.halfX + .23 - Math.abs(u), dz = o.halfZ + .23 - Math.abs(v)
             if (dx > 0 && dz > 0) {
