@@ -15,6 +15,12 @@ export function aqueductHeight(x) {
   const { top, descent, end, foot } = aqueduct
   return lerp(top, foot, clamp((x - descent) / (end - descent), 0, 1))
 }
+export function overAqueduct(x, z) {
+  return x >= aqueduct.x - 2 && x <= aqueduct.end && abs(z - aqueduct.z) <= aqueduct.halfWidth
+}
+export function onAqueduct(p) {
+  return overAqueduct(p.x, p.z) && abs(p.y - aqueductHeight(p.x)) <= .32
+}
 export const houses = [
   [-26, 39, 9, 12, .21, 2],
   [-49, 43, 13, 11, .54, 2],

@@ -19,7 +19,7 @@ try {
     const source = await response.text()
     await route.fulfill({
       response,
-      body: source.replace(/const clock\s*=/, 'window.test={game,route,hud};const clock='),
+      body: source.replace(/const clock\s*=/, 'window.test={game,route,hud,hiker,height};const clock='),
     })
   })
   await page.addInitScript(() => {
@@ -133,6 +133,43 @@ try {
     start(-200, 5, -38)
     move('KeyD', 210)
     if (p.z > -51 || p.y > 10) throw Error('Aqueduct arch blocked')
+    const model = test.hiker.avatar.getObjectByName('Mixamo')
+    function stridePose(frame) {
+      game.step(1 / 60)
+      test.hiker.pose({ ...p, speed: p.gait }, frame / 60, 1 / 60)
+      return model.userData.motion
+    }
+    for (const heading of [-Math.PI / 2, Math.PI / 2]) {
+      game.travel(8, [-142, aqueduct.z, heading])
+      key('KeyW')
+      for (let i = 0; i < 90; i++) {
+        const motion = stridePose(i)
+        if (!p.grounded || motion.startsWith('Climbing')) throw Error('Wrong stair motion at ' + p.x)
+      }
+      if ((p.x + 142) * Math.sign(heading) < 3) throw Error('Stair movement blocked')
+    }
+    const probes = ['Left', 'Right'].flatMap(side =>
+      ['Leg', 'Foot', 'Hand', 'ToeBase'].map(name => model.getObjectByName('mixamorig' + side + name)))
+    const point = model.position.clone()
+    for (const [z, heading, frames, expected] of [
+      [-32.5, Math.PI, 80, 'Climbing Up Wall'],
+      [-30, 0, 24, 'Climbing Down Wall'],
+    ]) {
+      game.travel(8, [-229, z, heading])
+      key('KeyW')
+      let climbing = 0
+      for (let i = 0; i < frames; i++) {
+        if (stridePose(i) !== expected) continue
+        climbing++
+        let closest = Infinity
+        for (const bone of probes) {
+          bone.getWorldPosition(point)
+          closest = Math.min(closest, point.y - test.height(point.x, point.z))
+        }
+        if (closest < -.02 || closest > .55) throw Error(expected + ' rock clearance ' + closest)
+      }
+      if (climbing < frames / 2) throw Error('Missing ' + expected)
+    }
     game.travel(8)
     walkTo('KeyW', 'x', aqueduct.junction)
     walkTo('KeyD', 'z', aqueduct.z)
