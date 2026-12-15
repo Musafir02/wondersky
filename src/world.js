@@ -86,11 +86,26 @@ vec3 daylight(vec3 n,float s){
   return mix(clear,vec3(.68,.74,.81)*(.7+.3*n.y),skyState.z*.85);
 }
 `
+const playerShadow = `
+    #if defined(PLAYER) || defined(HIKER)
+      uniform mat4 hikerLight;
+      uniform sampler2D hikerDepth;
+      float shade(vec3 point){
+        vec3 proj=(hikerLight*vec4(point,1.)).xyz*.5+.5;
+        if(any(greaterThan(abs(proj-.5),vec3(.499))))return 0.;
+        float mask=0.;
+        for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++){
+          mask+=step(texture2D(hikerDepth,proj.xy+vec2(x,y)*.0055).r+.001,proj.z);
+        }
+        return mask/9.;
+      }
+    #endif
+`
 export function shader(vs, fs, extra = {}) {
   return new T.ShaderMaterial({
     uniforms,
     vertexShader: common + vs,
-    fragmentShader: common + fs,
+    fragmentShader: common + playerShadow + fs,
     ...extra,
   })
 }
@@ -105,19 +120,7 @@ export function terrain(build) {
     }`,
     `
     varying vec3 p,n;
-    #ifdef PLAYER
-      uniform mat4 hikerLight;
-      uniform sampler2D hikerDepth;
-      float shade(vec3 point){
-        vec3 proj=(hikerLight*vec4(point,1.)).xyz*.5+.5;
-        if(any(greaterThan(abs(proj-.5),vec3(.499))))return 0.;
-        float mask=0.;
-        for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++){
-          mask+=step(texture2D(hikerDepth,proj.xy+vec2(x,y)*.0055).r+.001,proj.z);
-        }
-        return mask/9.;
-      }
-    #endif
+
     void main(){
       if(mirrorPass>.5 && p.y<0.) discard;
       vec3 N=normalize(n);

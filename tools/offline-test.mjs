@@ -24,7 +24,7 @@ try {
     window.draw = () => next?.()
   })
   const ready = async () =>
-    page.waitForFunction(() => document.querySelector('#hud')?.hidden === false, null, {
+    page.waitForFunction(() => !document.querySelector('#loading') && document.querySelector('#hud')?.hidden === false, null, {
       timeout: 60000,
       polling: 250,
     })

@@ -124,7 +124,7 @@ export async function setupHud(controls, survey, asset, climate) {
     get('reset').textContent = finished ? 'Start a new survey' : 'Return to riverbank'
     get('help').textContent = finished
       ? 'You found all six flags. Keep exploring or reset the survey.'
-      : 'Visit six flags in any order. Click or swipe to look. Move with WASD or the stick. Hold Shift or tap the runner to sprint. C crouches or slides. Hold jump to leap higher. Move uphill to climb and jump to pull over ledges. Walk into deep water to swim.'
+      : 'Visit six flags in any order. Click or swipe to look. Move with WASD or the stick. Hold X to walk or sneak. Hold Shift or tap the sprint button to sprint. C crouches or slides. Hold jump to leap higher. Move uphill to climb and jump to pull over ledges. Walk into deep water to swim.'
     get('help').textContent += ' Open the map (M) and travel to Icefall Pass. Press G or tap Glide to launch. Steer left or right and pull back to slow down. Fold with G or land automatically.'
     if (showMap) {
       position(playerPin, player)

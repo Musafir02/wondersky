@@ -49,7 +49,7 @@ export function water(renderer, game = false) {
           float pace=length(wake.zw);
           float r=length(delta+wake.zw*.46);
           float edge=r+.066*(a.x+b.y);
-          float wave=sin(edge*16.-clockTime*6.);
+          float wave=sin((edge+.07*swell.x+.045*a.y)*16.-clockTime*6.);
           float falloff=(1.-smoothstep(.36,1.5+pace,edge));
           rings=smoothstep(.59,1.,wave)*falloff*(.15+.42*pace);
           slope+=wave*normalize(delta+wake.zw*.46+.0001)*falloff*(.06+.13*pace);
@@ -72,9 +72,16 @@ export function water(renderer, game = false) {
       foam+=.64*sea*smoothstep(.51,.78,a.x+b.y+swell.x)*smoothstep(.59,.02,depth);
       #ifdef HIKER
         foam+=rings;
+        if(distance(q,wake.xy)<4.) {
+          float beam=smoothstep(.04,.35,abs(sun.y))*(1.-skyState.z);
+          result*=1.-shade(p)*beam*.32;
+        }
       #endif
       foam=clamp(foam,0.,1.);
       result=mix(result,vec3(.79,.84,.82)*lightTint,foam*(.055+.87*sea));
+      #ifdef HIKER
+        result=mix(result,vec3(.78,.88,.92)*lightTint,rings*.25);
+      #endif
       float dist=distance(cameraPosition,p);
       result=mix(result,hazeColor,max(fogAmount(dist,0.),smoothstep(160.,2100.,dist)));
       gl_FragColor=vec4(result,mix(.55,1.,smoothstep(0.,.117,depth)));

@@ -47,8 +47,8 @@ export async function loadModel(file, source) {
   root.add(fit)
   fit.add(scene)
   const pos = (o) => o.getWorldPosition(new T.Vector3())
-  const right = pos(limbs[0].thigh).sub(pos(limbs[1].thigh))
-  fit.rotation.y = Math.atan2(right.z, right.x) + Math.PI
+  const lateral = pos(limbs[0].thigh).sub(pos(limbs[1].thigh))
+  fit.rotation.y = Math.atan2(lateral.z, lateral.x) + Math.PI
   root.updateMatrixWorld(true)
   const bounds = new T.Box3().setFromObject(scene, true)
   const scale = 1.81 / (bounds.max.y - bounds.min.y)
@@ -56,8 +56,12 @@ export async function loadModel(file, source) {
   const center = pos(hips)
   fit.scale.setScalar(scale)
   fit.position.set(-center.x, -center.y, -center.z).multiplyScalar(scale)
-  const hipHeight = (center.y - bounds.min.y) * scale
   root.updateMatrixWorld(true)
+  const { thigh, shin, foot } = limbs[0]
+  const upper = pos(thigh).distanceTo(pos(shin))
+  const lower = pos(shin).distanceTo(pos(foot))
+  const sole = pos(foot).y + (center.y - bounds.min.y) * scale
+  const standing = sole + (upper + lower) * .966
   const links = []
   function link(node, target, child) {
     const rest = node.getWorldQuaternion(new T.Quaternion())
@@ -80,8 +84,7 @@ export async function loadModel(file, source) {
   const q = new T.Quaternion(),
     inv = new T.Quaternion()
   function pose() {
-    root.position.y =
-      source.pelvis.position.y + (hipHeight - 0.896) * Math.max(0, 1 + source.pelvis.rotation.x)
+    root.position.y = source.pelvis.position.y
     for (const { node, target, rest } of links) {
       node.parent.getWorldQuaternion(inv).invert()
       target.getWorldQuaternion(q)
@@ -98,5 +101,8 @@ export async function loadModel(file, source) {
       }
     })
   }
-  return { root, pose, dispose }
+  function grip(index, point) {
+    return limbs[index].hand.localToWorld(point.set(0, -0.064 / scale, 0))
+  }
+  return { root, pose, dispose, upper, lower, sole, standing, grip }
 }

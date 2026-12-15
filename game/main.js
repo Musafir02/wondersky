@@ -44,9 +44,9 @@ async function play() {
   const solids = []
   rocks(solids)
   const climate = atmosphere(compact)
-  const hiker = makeHiker(scene)
+  const hiker = await makeHiker(scene, asset('Mixamo.glb'))
   const castShadow = shadowPass(renderer, scene, hiker.avatar)
-  const wing = makeGlider(hiker.avatar)
+  const wing = makeGlider(hiker.avatar, hiker.grip)
   const game = controls(renderer.domElement, solids)
   const route = survey(scene)
   const hud = await setupHud(game, route, asset, climate)
@@ -88,13 +88,13 @@ async function play() {
     game.follow()
     ground(player)
     cover()
-    const step = hiker.pose({ ...player, speed: player.gait || 0 }, time, dt)
+    const step = hiker.pose({ ...player, speed: player.gait || 0, rain: skyConditions.rain }, time, dt)
     wing(player, time)
     audio(player, time, false, step, skyConditions)
-    const wake = Math.min(1, (player.gait || 0) / 3)
+    const wake = Math.min(1, (player.gait || 0) / 3 + (player.swim ? 0.24 : 0))
     uniforms.wake.value.set(
-      player.x,
-      player.y < 0.07 ? player.z : 9000,
+      player.x + (player.swim ? 0.34 * Math.sin(player.heading) : 0),
+      player.y < 0.07 ? player.z - (player.swim ? 0.34 * Math.cos(player.heading) : 0) : 9000,
       Math.sin(player.heading) * wake,
       -Math.cos(player.heading) * wake,
     )
@@ -106,7 +106,8 @@ async function play() {
     const lightingChanged =
       lastLight.distanceToSquared(uniforms.lightTint.value) > 0.001 ||
       lastSun.distanceToSquared(uniforms.sun.value) > 0.001
-    if (lightingChanged || distance > 0.4 || (frames % 3 === 0 && distance > 0.01) || frames % 36 === 0) {
+    const nearWater = player.y < 1 && frames % 2 === 0
+    if (nearWater || lightingChanged || distance > 0.4 || (frames % 3 === 0 && distance > 0.01) || frames % 36 === 0) {
       reflect()
       lastLight.copy(uniforms.lightTint.value)
       lastSun.copy(uniforms.sun.value)

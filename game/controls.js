@@ -219,7 +219,8 @@ export function controls(canvas, obstacles) {
     const amount = Math.min(1, raw)
     const fast = run || keys.has('ShiftLeft') || keys.has('ShiftRight')
     const sprint = fast && !p.low && !p.sliding && !p.climb && !p.gliding && amount > 0.25
-    const scale = raw > 1e-6 ? (sprint ? 1 : amount) / raw : 0
+    const walk = keys.has('KeyX') && !p.swim && !p.gliding ? (p.low ? .56 : .28) : 1
+    const scale = raw > 1e-6 ? (sprint ? 1 : amount * walk) / raw : 0
     const cmd = {
       wx: (Math.cos(yaw) * side + Math.sin(yaw) * forward) * scale,
       wz: (Math.sin(yaw) * side - Math.cos(yaw) * forward) * scale,
@@ -263,10 +264,11 @@ export function controls(canvas, obstacles) {
     motionCamera()
     const portrait = innerWidth / innerHeight < 0.95
     const wing = T.MathUtils.smoothstep(player.wing, 0, 1)
-    const range = T.MathUtils.lerp(portrait ? 4.05 : 4.12, Math.max(9, 8.35 / camera.aspect), wing)
+    const depth = player.swim ? 1 : clamp(-player.y / 0.8, 0, 1)
+    const chase = portrait ? 3.78 : 3.08 - 0.27 * player.boost
+    const range = T.MathUtils.lerp(T.MathUtils.lerp(chase, 4.12, depth), Math.max(9, 8.35 / camera.aspect), wing)
     const pivot = cameraHeight ?? player.y + 1.04
     const inWater = player.swim || player.y < 0
-    const depth = player.swim ? 1 : clamp(-player.y / 0.8, 0, 1)
     const orbit = pitch + Math.min(0, pitch) * 0.5 * depth
     const rise = 0.75 + wing * 1.6 - Math.sin(orbit) * range
     const back = range * Math.cos(orbit)
@@ -294,7 +296,7 @@ export function controls(canvas, obstacles) {
       pivot + high,
       player.z + z + Math.sin(yaw) * offset,
     )
-    const tilt = 0.155 * (1 - climbFraming) * (1 - wing) + Math.atan2(waterLift * 0.5, back)
+    const tilt = (portrait ? .14 : .107) * (1 - climbFraming) * (1 - wing) + Math.atan2(waterLift * 0.5, back)
     camera.rotation.set(tilt - Math.atan2(high, back), -yaw, 0, 'YXZ')
     camera.updateMatrixWorld()
   }

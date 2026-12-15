@@ -10,7 +10,8 @@ Open the standalone `Wondersky-Game.html` or extract the play ZIP and open `inde
 |---|---|---|
 | Move | W A S D | Left stick |
 | Turn and tilt | Click the landscape once, then move the mouse. Esc releases the cursor. Drag or use arrow keys if mouse lock is unavailable. | Swipe the landscape in the direction you want to look |
-| Sprint | Hold Shift | Steer with the left stick and tap the runner to toggle sprint |
+| Sprint | Hold Shift | Steer with the left stick and tap the sprint button to toggle sprint |
+| Walk slowly or sneak while crouched | Hold X while moving | Move the stick partway |
 | Hop or jump higher | Tap or hold Space | Tap or hold the up arrow |
 | Slide when running, crouch when slow | C or Ctrl | Sliding figure |
 | Climb a steep hill | Hold a movement key uphill | Push the stick uphill |
@@ -18,7 +19,7 @@ Open the standalone `Wondersky-Game.html` or extract the play ZIP and open `inde
 | Launch or fold the paraglider | G | Glide or Fold |
 | Steer in flight | A / D to bank, W / S to speed up or slow down | Left stick |
 | Set time and weather | Esc, then Time and Weather | Pause, then Time and Weather |
-| Change outfit | Esc and switch character | Pause and switch character |
+| Import a GLB or return to Mixamo | Esc and choose a character | Pause and choose a character |
 | Swim | Walk into deep water | Walk into deep water |
 | Trail map | M or click the objective | Map icon or objective |
 | Wind, waves, footsteps and storms | V | Speaker icon |
@@ -32,7 +33,7 @@ On level ground, sprint reaches 7 m/s in about a third of a second. Allow about 
 
 Sprint for as long as you like. Start a slide on a downhill stretch and press jump to carry speed into the air. Press jump up to 160 ms before landing to queue another jump. You also have about 85 ms to jump after leaving a ledge. A slide carries momentum downhill. On steep slopes the character uses both hands to climb. Release movement to hold your position, or keep moving to walk over the crest. For a mantle, find a steep rise of about 1–2 metres with a flat top on the terrain. Large decorative boulders use separate collision geometry.
 
-The game starts with a cel-shaded runner. The pause menu switches between the runner and original hiker. **Use my character · GLB** opens a local file picker. Select a self-contained, uncompressed Y-up humanoid GLB under 48 MB with standard Mixamo joint names, including hands and feet. The game retargets the movement to its skeleton for this session. Your file stays on your device. Bone orientation, model proportions and extra clothing rigs vary, so some models can clip. This importer accepts 3D models only.
+The red Mixamo character is the default player. After importing a different model, choose **Return to Mixamo** in the pause menu to restore the original player. **Use my character · GLB** opens a local file picker. Select a self-contained, uncompressed Y-up humanoid GLB under 48 MB with standard Mixamo joint names, including hands and feet. The game retargets the movement to its skeleton for this session. Your file stays on your device. Bone orientation, model proportions and extra clothing rigs vary, so some models can clip. This importer accepts 3D models only.
 
 Use **Track flag** for directions or **Go to trailhead** to start a short hike near a flag. The map marks your position in orange. The compass diamond points toward the selected flag even when it is behind you. Distances measure horizontal separation. Sprint for a faster climb.
 
@@ -53,15 +54,15 @@ Run `npm test` for the physics checks, including 400 seeded runs on the actual t
 
 To test the routes with the dev server running, run `node tools/routes.mjs`. This drives the character to each goal, verifies the saved result, checks jumping and swimming, and captures six trailheads under `checks/game/`. Set `CHROMIUM` to your Chromium executable if it is outside `/usr/bin/chromium`.
 
-Run `node tools/motion.mjs` against the dev server for the two outfits, jumps, slides, sustained sprinting, a terrain mantle, a full day of weather and keyboard and touch paragliding. Run `node tools/character.mjs` for eleven pose and detail captures in `checks/character/`. Run `node tools/model-test.mjs` for a generated GLB joint test. After building the offline game, run `node tools/offline-test.mjs` for touch and save checks in Chromium with external requests disabled.
+Run `node tools/motion.mjs` against the dev server for Mixamo, jumps, slides, sustained sprinting, a terrain mantle, a full day of weather and keyboard and touch paragliding. Run `node tools/character.mjs` for pose, lighting and water captures in `checks/character/`. Run `node tools/model-test.mjs` for a generated GLB joint test. After building the offline game, run `node tools/offline-test.mjs` for touch and save checks in Chromium with external requests disabled.
 
 ## Inside the game
 
-The runner and hiker use jointed geometry, ground-aware leg animation, a depth pass for the sun shadow, and separate movement for walking, running, jumping and swimming. The runner has curved hair locks, a moving scarf, articulated fingers and boots with tread. The legs bend to absorb landings. Footfalls follow the stride, with separate slide and landing sounds. Nearby trunks and large boulders have collision volumes. A glancing contact preserves motion along the surface. Terrain tiles preserve their shared edges while changing resolution. Distant vegetation uses camera-facing cards. Reflections update less frequently when the camera is still. Dynamic resolution lowers the rendering load on slower devices.
+The default rig, 18 Mixamo animations and three custom paraglider clips are bundled in `public/maps/Mixamo.glb`. To rebuild from the supplied FBX files in `../assts/`, run `node tools/mixamo.mjs`. The two Start Walking exports share one clip. The seated gliding loop and its two steering variants are generated by `tools/paraglide.mjs`. The build skips Flying and Run To Dive. The game controls travel, blends between actions and synchronizes the stride with speed. The original joint rotations stay in the GLB. The player darkens in rain and water. The game uses the animated mesh to cast shadows and draw reflections. The legs bend to absorb landings. Footfalls follow the stride, with separate slide and landing sounds. Nearby trunks and large boulders have collision volumes. A glancing contact preserves motion along the surface. Terrain tiles preserve their shared edges while changing resolution. Distant vegetation uses camera-facing cards. Reflections update less frequently when the camera is still. Dynamic resolution lowers the rendering load on slower devices.
 
 [Epic’s movement guide](https://dev.epicgames.com/documentation/en-us/fortnite-creative/player-movements-in-fortnite-creative) informed the movement choices. The speeds and animation curves are specific to this game.
 
-The world has finite boundaries. Close-up foliage, the hand-built hiker and the simplified shadows can look stylized. The camera can shift abruptly near very steep cliffs. The original landscape film and photographic comparison rounds predate the playable character.
+The world has finite boundaries. Close-up foliage, the cel-shaded player and the simplified shadows can look stylized. The camera can shift abruptly near very steep cliffs. The original landscape film and photographic comparison rounds predate the playable character.
 
 ## Credits
 

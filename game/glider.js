@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 
 // Coordinates relative to the brake handles. The outer cells sweep back
 // and shorten towards the tips, with the deepest profile near the nose.
@@ -52,28 +53,100 @@ function sail() {
   return new T.Mesh(geometry, new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide }))
 }
 
-export function makeGlider(avatar) {
+function harness(equipment) {
+  const avatar = equipment.parent
+  const hip = avatar.getObjectByName('mixamorigHips')
+  const player = avatar.getObjectByName('Mixamo')
+  const seat = new T.Group()
+  equipment.add(seat)
+  const navy = new T.MeshStandardMaterial({ color: 0x183545, roughness: .84 })
+  const gold = new T.MeshStandardMaterial({ color: 0xffac25, roughness: .69 })
+  function pad(width, height, depth, y, z, tilt, material) {
+    const piece = new T.Mesh(new RoundedBoxGeometry(width, height, depth, 3, .05), material)
+    piece.position.set(0, y, z)
+    piece.rotation.x = tilt
+    seat.add(piece)
+  }
+  pad(.396, .087, .42, -.165, -.06, -.21, navy)
+  pad(.352, .46, .145, .057, .159, .215, navy)
+  pad(.353, .042, .15, .104, .17, .215, gold)
+  pad(.29, .144, .055, .002, .219, .215, navy)
+  const up = new T.Vector3(0, 1, 0)
+  const axis = new T.Vector3()
+  const unit = new T.CylinderGeometry(1, 1, 1, 8)
+  function strap(parent, material, radius) {
+    const bar = new T.Mesh(unit, material)
+    parent.add(bar)
+    return (a, b) => {
+      axis.subVectors(b, a)
+      bar.position.lerpVectors(a, b, .5)
+      bar.scale.set(radius, axis.length(), radius)
+      bar.quaternion.setFromUnitVectors(up, axis.normalize())
+    }
+  }
+  const sides = [-1, 1].map(sign => {
+    const anchor = new T.Vector3(sign * .195, .025, -.08)
+    for (const [y, z] of [[-.173, -.228], [.18, .154], [-.165, .071]]) {
+      strap(seat, navy, .013)(anchor, new T.Vector3(.16 * sign, y, z))
+    }
+    const ring = new T.Mesh(new T.TorusGeometry(.028, .008, 6, 14), gold)
+    ring.position.copy(anchor)
+    ring.rotation.y = Math.PI / 2
+    seat.add(ring)
+    const support = strap(equipment, navy, .009)
+    const handle = strap(equipment, gold, .016)
+    const tip = new T.Vector3()
+    const bottom = new T.Vector3()
+    return (hand, riser) => {
+      handle(tip.copy(hand).addScaledVector(up, .062), bottom.copy(hand).addScaledVector(up, -.062))
+      support(tip.copy(anchor).multiplyScalar(seat.scale.x).add(seat.position), riser)
+    }
+  })
+  return { seat, sides, hip, player }
+}
+
+export function makeGlider(avatar, handPosition) {
   const rig = new T.Group()
-  avatar.add(rig)
-  rig.position.set(0, 1.81, -0.14)
+  const equipment = new T.Group()
+  avatar.add(equipment)
+  equipment.add(rig)
+  rig.position.set(0, 1.81, -.14)
+  const { seat, sides, hip, player } = harness(equipment)
   const lines = []
+  const grips = []
+  const hand = new T.Vector3()
+  const mount = new T.Vector3()
   for (const side of [-1, 1]) {
-    const grip = [side * 0.33, 0, 0]
-    const riser = [side * 0.53, 0.47, 0]
-    lines.push(...grip, ...riser)
+    const riser = new T.Vector3(side * .53, .47, .22)
+    grips.push({ index: lines.length / 3, riser })
+    lines.push(side * .33, 0, 0, ...riser.toArray())
     for (const u of [1, 4, 7, 10, 12]) {
-      for (const chord of [0.2, 0.77]) lines.push(...riser, ...canopy(side * u / 12, chord, -1))
+      for (const chord of [.2, .77]) lines.push(...riser.toArray(), ...canopy(side * u / 12, chord, -1))
     }
   }
   const geometry = new T.BufferGeometry()
   geometry.setAttribute('position', new T.Float32BufferAttribute(lines, 3))
-  rig.add(sail(), new T.LineSegments(geometry, new T.LineBasicMaterial({ color: 0x302b29 })))
+  const cords = new T.LineSegments(geometry, new T.LineBasicMaterial({ color: 0x302b29 }))
+  cords.frustumCulled = false
+  rig.add(sail(), cords)
   return ({ wing, bank }, time) => {
-    rig.visible = wing > 0
-    if (!rig.visible) return
+    equipment.visible = wing > 0
+    if (!equipment.visible) return
     const lift = T.MathUtils.smoothstep(wing, 0, 1)
     rig.scale.set(lift, wing, wing)
-    rig.rotation.x = (1 - lift) * 1.12 + 0.025 * Math.sin(time * 2.6)
-    rig.rotation.z = -bank * 0.12 + 0.013 * Math.sin(time * 1.9)
+    rig.rotation.x = (1 - lift) * 1.12 + .025 * Math.sin(time * 2.6)
+    rig.rotation.z = -bank * .12 + .013 * Math.sin(time * 1.9)
+    seat.scale.setScalar(T.MathUtils.smoothstep(wing, 0, .6))
+    if (player?.visible) avatar.worldToLocal(hip.getWorldPosition(seat.position))
+    else seat.position.set(0, .9, 0)
+    rig.updateMatrix()
+    for (let i = 0; i < grips.length; i++) {
+      const { index, riser } = grips[i]
+      avatar.worldToLocal(handPosition(i, hand))
+      sides[i](hand, mount.copy(riser).applyMatrix4(rig.matrix))
+      rig.worldToLocal(avatar.localToWorld(hand))
+      geometry.attributes.position.setXYZ(index, hand.x, hand.y, hand.z)
+    }
+    geometry.attributes.position.needsUpdate = true
   }
 }

@@ -34,6 +34,9 @@ try {
     window.draw = () => next?.()
   })
   await page.goto('http://localhost:3000/')
+  await page.waitForFunction(() => !document.querySelector('#loading') || document.querySelector('#loading p'), null, { timeout: 60000 })
+  const failure = await page.locator('#loading p').allTextContents()
+  if (failure.length) throw Error(failure.join(' '))
   await page.waitForSelector('#hud:not([hidden])', { timeout: 60000 })
   const view = () => page.evaluate(() => {
     test.game.follow()
@@ -236,10 +239,11 @@ try {
   assert.equal(await page.evaluate(() => test.game.player.gliding), false)
   await page.evaluate(() => {
     test.game.travel(0)
-    document.getElementById('pause').click()
-    document.getElementById('outfit').click()
+    const model = test.hiker.avatar.getObjectByName('Mixamo')
+    if (!model?.visible || !model.getObjectByName('Beta_Surface')?.isSkinnedMesh)
+      throw Error('Mixamo is missing')
   })
-  await capture('hiker', 1)
+  await capture('mixamo', 1)
   assert.deepEqual(errors, [])
 } finally {
   await browser.close()

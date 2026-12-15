@@ -11,9 +11,9 @@ from PIL import Image
 
 out = Path('Wondersky-Game.html')
 dist = Path('dist')
-html = (dist / 'index.html').read_text()
-js = next((dist / 'assets').glob('index-*.js')).read_text()
-css = next((dist / 'assets').glob('index-*.css')).read_text()
+html = (dist / 'index.html').read_text(encoding='utf8')
+js = next((dist / 'assets').glob('index-*.js')).read_text(encoding="utf8")
+css = next((dist / 'assets').glob('index-*.css')).read_text(encoding="utf8")
 assets = {}
 for path in sorted((dist / 'maps').iterdir()):
     name = path.name
@@ -23,7 +23,7 @@ for path in sorted((dist / 'maps').iterdir()):
         delta = np.diff(data, prepend=np.int16(0)).astype('<i2')
         raw = delta.view('u1').reshape(-1, 2).T.tobytes()
         payload = gzip.compress(raw, compresslevel=7, mtime=0)
-    elif path.suffix == '.bin':
+    elif path.suffix in ('.bin', '.glb'):
         payload = gzip.compress(path.read_bytes(), mtime=0)
     else:
         im = Image.open(path)
@@ -43,7 +43,7 @@ async function unpackValley(assets) {
     const raw=atob(encoded)
     let bytes=new Uint8Array(raw.length)
     for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i)
-    const binary=file.endsWith('.bin')
+    const binary=file.endsWith('.bin') || file.endsWith('.glb')
     if(binary){
       const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
       bytes=new Uint8Array(await new Response(stream).arrayBuffer())
@@ -65,11 +65,11 @@ try {
   throw error
 }
 """.replace('ASSET_PAYLOAD', json.dumps(assets, separators=(',', ':')))
-credits = '\n'.join(Path(p).read_text() for p in ('src/LICENSE', 'node_modules/three/LICENSE'))
+credits = '\n'.join(Path(p).read_text(encoding="utf8") for p in ('src/LICENSE', 'node_modules/three/LICENSE'))
 html = re.sub(r'<link rel="stylesheet"[^>]+>', lambda _: '<style>'+css+'</style>', html)
 html = re.sub(r'<script type="module"[^>]*></script>', '', html)
 script = (loader + '\n' + js).replace('</script', '<\\/script')
 html = html.replace('</body>', '<!--\n'+credits+'\n-->\n<script type="module">'+script+'</script>\n</body>')
-out.write_text(html)
+out.write_text(html, encoding="utf8")
 print(out, out.stat().st_size)
 
