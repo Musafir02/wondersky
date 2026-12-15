@@ -1,3 +1,4 @@
+import { eastScenery } from './east-scenery.js'
 import { alpineScenery } from './alpine-scenery.js'
 import * as T from 'three'
 import { scene, camera, load, terrain, sky, uniforms } from '../src/world.js'
@@ -49,6 +50,7 @@ async function play() {
   rocks(solids)
   makeGorge(solids)
   alpineScenery(solids)
+  eastScenery(solids)
   const shadeRegions = makeRegions(renderer, solids, compact)
   const climate = atmosphere(compact)
   const hiker = await makeHiker(scene, asset('Mixamo.glb'))
@@ -107,7 +109,7 @@ async function play() {
       -Math.cos(player.heading) * wake,
     )
     castShadow(player)
-    shadeRegions()
+    shadeRegions(player)
     const collected = route.tick(player, time)
     if (collected) hud.announce(collected)
     hud.paint()

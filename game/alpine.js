@@ -71,12 +71,6 @@ export function drawAlpine(ctx) {
   }
 }
 
-let mask
-export function alpinePath(x, z) {
-  if (!mask || x < 0 || x >= 1024 || z < -896 || z >= 128) return 0
-  return mask[(Math.floor(z + 896) * 1024 + Math.floor(x)) * 4 + 3] / 255
-}
-
 export function sculptAlpine(field) {
   for (let z = -940; z < -390; z++) {
     for (let x = 318; x <= 960; x++) {
@@ -84,41 +78,4 @@ export function sculptAlpine(field) {
       field[i] = Math.round(basinHeight(x, z, field[i] / 64) * 64)
     }
   }
-  // Use the closest segment once per sample, including the insides of bends.
-  const nearest = new Float32Array(1024 * 1024).fill(Infinity)
-  const grade = new Float32Array(nearest.length)
-  for (const trail of [climb, descent]) {
-    for (let j = 1; j < trail.length; j++) {
-      const [a, b, h] = trail[j - 1], [c, d, k] = trail[j]
-      if (h === undefined || k === undefined) continue
-      const dx = c - a, dz = d - b
-      for (let z = Math.min(b,d) - 24; z <= Math.max(b,d) + 24; z++) {
-        for (let x = Math.min(a,c) - 24; x <= Math.max(a,c) + 24; x++) {
-          const t = clamp(((x-a)*dx + (z-b)*dz) / (dx*dx + dz*dz), 0, 1)
-          const dist = hypot(x-a-t*dx, z-b-t*dz)
-          const i = (z + 896)*1024 + x
-          if (dist >= nearest[i] || dist > 24) continue
-          nearest[i] = dist
-          grade[i] = lerp(h, k, t)
-        }
-      }
-    }
-  }
-  for (let i = 0; i < nearest.length; i++) {
-    if (nearest[i] > 24) continue
-    const x = i % 1024, z = Math.floor(i / 1024) - 896
-    if (x < 52 || (z < -620 && x > 499 && x < 540)) continue
-    const index = (z + 1024) * 2049 + x + 1024
-    const strength = (1 - smooth(3, 24, nearest[i])) * smooth(51, 61, x)
-    field[index] = Math.round(lerp(field[index], grade[i]*64, strength))
-  }
-  const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = 1024
-  const ctx = canvas.getContext('2d')
-  ctx.translate(0, 896)
-  ctx.strokeStyle = '#fff'
-  ctx.lineWidth = 3.7
-  drawAlpine(ctx)
-  mask = ctx.getImageData(0, 0, 1024, 1024).data
-  return mask
 }

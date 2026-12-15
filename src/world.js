@@ -1,4 +1,6 @@
 import * as T from 'three'
+import { gradePaths, north } from '../game/east-paths.js'
+import { sculptBlackpine } from '../game/blackpine.js'
 import { sculptAlpine, lake } from '../game/alpine.js'
 import { clamp, lerp } from './core.js'
 import { sculptRegions, clearRegion, regionalForest } from '../game/regions.js'
@@ -49,7 +51,9 @@ export async function load(asset = (name) => '/maps/' + name) {
   heightField = new Int16Array(terrain)
   sculptGorge(heightField)
   const paths = sculptRegions(heightField)
-  const alpine = new T.DataTexture(sculptAlpine(heightField), 1024, 1024)
+  sculptAlpine(heightField)
+  sculptBlackpine(heightField)
+  const alpine = new T.DataTexture(gradePaths(heightField), 1024, 1024)
   alpine.magFilter = T.LinearFilter
   alpine.minFilter = T.LinearMipmapLinearFilter
   alpine.generateMipmaps = alpine.needsUpdate = true
@@ -63,11 +67,12 @@ export async function load(asset = (name) => '/maps/' + name) {
   let count = 0
   for (let i = 0; i < forest.length; i += 4) {
     const x = forest[i], z = forest[i + 1]
-    if ((x > 495 && x < 947 && z < -527 && z > -895) || clearRegion(x, z) || clearGorge(x, z) || (inGorge(x, z) && height(x, z) < 0)) continue
+    if ((x > 130 && x < 495 && z > 12 && z < 373 && (height(x,z) < 1 || (z < 205 && x < 460))) ||
+        (x > 495 && x < 947 && z < -527 && z > -895) || clearRegion(x, z) || clearGorge(x, z) || (inGorge(x, z) && height(x, z) < 0)) continue
     forest.copyWithin(count, i, i + 4)
     count += 4
   }
-  forest = regionalForest(forest.subarray(0, count))
+  forest = regionalForest(forest.subarray(0, count), height)
 }
 export function height(x, z) {
   const u = clamp(x + 1024, 0, 2047.999),
@@ -93,7 +98,7 @@ uniform float mist, strike;
 uniform mat4 stoneLight;
 uniform highp sampler2DShadow stoneDepth;
 float sunshine(vec3 p){
-  if(p.x < -435. || p.x > 121. || abs(p.z)>145.) return 1.;
+  if(p.x < -435. || p.x > 490. || p.z < -145. || p.z > 350.) return 1.;
   vec3 q=(stoneLight*vec4(p,1.)).xyz*.5+.5;
   if(any(greaterThan(abs(q-.5),vec3(.498))))return 1.;
   vec2 texel=1./vec2(textureSize(stoneDepth,0));
@@ -111,6 +116,8 @@ vec3 land(vec2 p){
   vec3 mask=texture2D(lightMapData,vec2(.5)+vec2(p.x,-p.y)/2049.).rgb;
   float highland=1.-smoothstep(83.,111.,length((p-vec2(-306.,-24.))*vec2(1.,1.15)));
   mask.rg=mix(mask.rg,vec2(.93,.08),highland*.91);
+  float east=smoothstep(100.,178.,p.x)*(1.-smoothstep(450.,520.,p.x))*smoothstep(0.,65.,p.y)*(1.-smoothstep(285.,370.,p.y));
+  mask.rg=mix(mask.rg,vec2(.91,.04),east);
   return mask;
 }
 vec3 air(vec3 col,vec3 p){
@@ -200,7 +207,7 @@ export function terrain(build) {
         vec2 pathUV=(q+vec2(448.,128.))/vec2(512.,256.);
         float path=texture2D(paths,pathUV+.002*(earth.rg-.4)).a;
         if(q.x>51.){
-          vec2 uv=(q+vec2(0.,896.)+(earth.rg-.4)*1.6)/1024.;
+          vec2 uv=(q+vec2(0.,${north}.)+(earth.rg-.4)*1.6)/1024.;
           path=max(path,texture2D(alpinePaths,uv).a);
         }
         float lawn=1.-smoothstep(32.,50.,length((q-vec2(786.,-664.))*vec2(1.,.92))+grain*6.);
