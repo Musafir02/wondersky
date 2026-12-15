@@ -13,6 +13,7 @@ Open the standalone `Wondersky-Game.html` or extract the play ZIP and open `inde
 | Sprint | Hold Shift | Tap the runner to toggle |
 | Hop or jump higher | Tap or hold Space | Tap or hold the up arrow |
 | Slide when running, crouch when slow | C or Ctrl | Sliding figure |
+| Climb a steep hill | Hold a movement key uphill | Push the stick uphill |
 | Climb a short ledge | Move toward it and press Space | Move toward it and tap jump |
 | Change outfit | Esc and switch character | Pause and switch character |
 | Swim | Walk into deep water | Walk into deep water |
@@ -22,11 +23,11 @@ Open the standalone `Wondersky-Game.html` or extract the play ZIP and open `inde
 
 On level ground, sprint reaches 7 m/s in about a third of a second. Allow about 1.76 m to stop from full speed. Tap jump for a 0.68 m hop. Hold it for about 1.19 m from standing or 1.50 m while sprinting. Your approach speed carries into a jump, with limited midair steering. Landing costs some speed.
 
-Sprint for up to 5.5 seconds of continuous running. Watch the stamina bar and ease off to recharge. Start a slide on a downhill stretch and press jump to carry speed into the air. Press jump up to 160 ms before landing to queue another jump. You also have about 85 ms to jump after leaving a ledge. A slide carries momentum downhill. On very steep terrain the runner loses traction. For a mantle, find a steep rise of about 1–2 metres with a flat top on the terrain. Large decorative boulders use separate collision geometry.
+Sprint for up to 5.5 seconds of continuous running. Watch the stamina bar and ease off to recharge. Start a slide on a downhill stretch and press jump to carry speed into the air. Press jump up to 160 ms before landing to queue another jump. You also have about 85 ms to jump after leaving a ledge. A slide carries momentum downhill. On steep slopes the character uses both hands to climb. Release movement to hold your position, or keep moving to walk over the crest. For a mantle, find a steep rise of about 1–2 metres with a flat top on the terrain. Large decorative boulders use separate collision geometry.
 
 The game starts with a cel-shaded runner. The pause menu switches between the runner and original hiker. **Use my character · GLB** opens a local file picker. Select a self-contained, uncompressed Y-up humanoid GLB under 48 MB with standard Mixamo joint names, including hands and feet. The game retargets the movement to its skeleton for this session. Your file stays on your device. Bone orientation, model proportions and extra clothing rigs vary, so some models can clip. This importer accepts 3D models only.
 
-Use **Track flag** for directions or **Go to trailhead** to start a short hike near a flag. The map marks your position in orange. The compass diamond points toward the selected flag even when it is behind you. Distances measure horizontal separation. Steep climbs slow the hiker. Try traversing the slope diagonally.
+Use **Track flag** for directions or **Go to trailhead** to start a short hike near a flag. The map marks your position in orange. The compass diamond points toward the selected flag even when it is behind you. Distances measure horizontal separation. Sprint for a faster climb. When stamina runs out, you keep climbing at the regular pace.
 
 The game saves surveyed flags and your selected destination in browser storage if available. Each load starts at the riverbank. Clearing site data removes progress. Saving in local files depends on your browser. The pause menu lets you return to the riverbank or start a new survey after discovering all six flags.
 

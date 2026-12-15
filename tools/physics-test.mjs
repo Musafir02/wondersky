@@ -93,12 +93,22 @@ for (const hold of [true, false]) {
 for (const [grade, lo, hi] of [
   [0.4, 5.45, 6],
   [1.5, 1.35, 2.6],
-  [4.5, -5, -3],
+  [4.5, 0.54, 0.6],
 ]) {
   const env = open((x, z) => 200 - grade * z)
   const p = spawn(env)
   run(p, go, env, 3)
   check('climb speed, grade ' + grade, -p.vz, lo, hi)
+}
+{
+  const hill = open((x, z) => 5 + Math.min(6, Math.max(0, -3 * z)))
+  const p = spawn(hill, 0, 2)
+  let climbed = false
+  run(p, { ...go, sprint: false }, hill, 6, (q) => {
+    if (q.scramble > 0.95) climbed = true
+    assert.ok(q.grounded)
+  })
+  assert.ok(climbed && p.y === 11 && p.scramble < 0.01 && p.speed > 4)
 }
 {
   const p = spawn()
@@ -167,6 +177,23 @@ const terrain = open((x, z) => {
     64
   )
 })
+// On this face the old downhill drift pushed the player back even at full input.
+for (const fps of [24, 60, 120]) {
+  const p = spawn(terrain, 809, 365)
+  const base = p.y
+  run(p, { ...go, sprint: false }, terrain, 3, (q) => {
+    assert.ok(q.grounded && q.y >= base)
+  }, fps)
+  check('height gained at ' + fps + ' fps', p.y - base, 4.2, 5)
+  assert.ok(p.scramble > 0.95)
+  run(p, idle, terrain, 0.25)
+  const hold = p.y
+  run(p, idle, terrain, 1)
+  assert.equal(p.y, hold)
+  assert.ok(p.scramble > 0.95 && p.surfaceSpeed === 0)
+  run(p, { ...idle, wz: 1 }, terrain, 0.5)
+  assert.ok(p.y < hold && p.scramble < 0.01)
+}
 {
   const p = spawn(terrain, 478, -631)
   p.buffer = 0.16

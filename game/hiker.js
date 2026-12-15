@@ -225,6 +225,53 @@ function batchParts(joint, cloth) {
   if (pieces.length) mesh(joint, mergeGeometries(pieces), cloth)
 }
 
+const climbStride = 1.06
+
+function holdOffset(cycle) {
+  const swing = cycle * 2 - 1
+  const step = swing < 0 ? 0.5 - cycle * 2 : swing * swing * (3 - 2 * swing) - 0.5
+  return step * climbStride / 2
+}
+
+// Solve in the plane of the climb. Each limb stays planted for half a
+// cycle, then lifts away from the rock to reach the next hold.
+function scramblePose(avatar, pelvis, body, head, limbs, angle, phase, weight) {
+  const blend = (current, target) => T.MathUtils.lerp(current, target, weight)
+  const up = sin(angle)
+  const across = cos(angle)
+  const sway = sin(phase)
+  const hipAlong = 0.39 - 0.032 * cos(2 * phase)
+  const hipOut = 0.56
+  const back = hipOut * up - hipAlong * across
+  avatar.translateZ(back * weight)
+  pelvis.position.y = blend(pelvis.position.y, hipAlong * up + hipOut * across)
+  const lean = PI / 2 - angle + 0.13
+  body.rotation.x = blend(body.rotation.x, -lean)
+  body.rotation.y = blend(body.rotation.y, -0.12 * sway)
+  body.rotation.z = blend(body.rotation.z, 0.085 * sway)
+  head.rotation.x = blend(head.rotation.x, lean * 0.74 + 0.24)
+  for (const { side, arm, elbow, thigh, shin, boot } of limbs) {
+    const cycle = (phase / tau + (side === 1 ? 0.5 : 0)) % 1
+    const lift = Math.max(0, -sin(cycle * tau))
+    const along = 0.05 + holdOffset(cycle) - hipAlong
+    const out = 0.14 + 0.13 * lift - hipOut
+    const knee = Math.acos(clamp(Math.hypot(along, out) / 0.841, 0, 1))
+    const leg = Math.atan2(along * across - out * up, -along * up - out * across) + knee
+    thigh.rotation.x = blend(thigh.rotation.x, leg)
+    shin.rotation.x = blend(shin.rotation.x, -2 * knee)
+    boot.rotation.x = blend(boot.rotation.x, Math.min(angle, 0.87) - leg + 2 * knee)
+
+    // The opposite hand reaches while this foot bears weight.
+    const reach = 0.99 + holdOffset((cycle + 0.5) % 1) - hipAlong - 0.445 * cos(0.13)
+    const palm = 0.055 + 0.1 * Math.max(0, sin(cycle * tau)) - hipOut + 0.445 * sin(0.13)
+    const bend = Math.acos(clamp(Math.hypot(reach, palm) / 0.65, 0, 1))
+    const aim = Math.atan2(reach * across - palm * up, -reach * up - palm * across)
+    arm.rotation.x = blend(arm.rotation.x, lean + aim - bend)
+    arm.rotation.z = blend(arm.rotation.z, side * 0.21)
+    elbow.rotation.x = blend(elbow.rotation.x, 2 * bend)
+  }
+}
+
 export function makeHiker(scene) {
   const c = clothPalette()
   const avatar = group(scene),
@@ -458,6 +505,8 @@ export function makeHiker(scene) {
       slide: s = 0,
       duck: d = 0,
       hang: h = 0,
+      scramble = 0,
+      surfaceSpeed = 0,
       impact: k = 0,
       boost: b = 0,
       turn = 0,
@@ -483,10 +532,10 @@ export function makeHiker(scene) {
     water = T.MathUtils.damp(water, swim ? 1 : 0, 9, dt)
     const run = clamp((speed - 2.1) / 3, 0, 1)
     const stride = 1.43 + run * 1.39 + b * 1.27
-    phase +=
-      dt *
-      tau *
-      (swim ? 0.54 + speed * 0.13 : (speed / stride) * (1 - s) * (1 - 0.89 * clamp(lift * 4, 0, 1)))
+    const cadence = swim
+      ? 0.54 + speed * 0.13
+      : (speed / stride) * (1 - s) * (1 - 0.89 * clamp(lift * 4, 0, 1))
+    phase += dt * tau * T.MathUtils.lerp(cadence, Math.min(2.5, surfaceSpeed / climbStride), scramble)
     const planted = Math.min(0.47, (0.51 + 0.18 * run) / stride)
     const swing = sin(phase) * pace * (1 - s)
     const breathing = sin(time * 2.5) * 0.005
@@ -574,6 +623,10 @@ export function makeHiker(scene) {
       elbow.rotation.x = blend(elbow.rotation.x, 0.55, h)
       thigh.rotation.x += (bend ? 0.44 : 0) * h
       boot.rotation.x = blend(boot.rotation.x, -thigh.rotation.x - shin.rotation.x, s)
+    }
+    if (scramble > 0.001) {
+      const angle = Math.atan(Math.max(0.8, grade))
+      scramblePose(avatar, pelvis, body, head, limbs, angle, phase, scramble)
     }
     if (limbs[0].fingers) {
       curl = T.MathUtils.damp(

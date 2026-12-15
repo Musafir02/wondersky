@@ -120,7 +120,7 @@ export async function setupHud(controls, survey, asset) {
     get('reset').textContent = finished ? 'Start a new survey' : 'Return to riverbank'
     get('help').textContent = finished
       ? 'You found all six flags. Keep exploring or reset the survey.'
-      : 'Visit all six flags in any order. Drag to turn. Use the stick or WASD to move. Sprint with Shift or the runner button. Press C or tap the slide button to crouch, or slide while running. Tap Space or the jump button for a hop. Hold for a higher jump. Move toward a short ledge and jump to climb. Open the map with M. Swim by walking into deep water.'
+      : 'Visit all six flags in any order. Drag to turn. Use the stick or WASD to move. Sprint with Shift or the runner button. Press C or tap the slide button to crouch, or slide while running. Tap Space or the jump button for a hop. Hold for a higher jump. Keep moving uphill to climb automatically. Release to hold on. Jump to pull yourself over short ledges. Open the map with M. Swim by walking into deep water.'
     if (showMap) {
       position(playerPin, player)
       choose(Math.max(0, survey.active))

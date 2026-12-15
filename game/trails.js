@@ -40,7 +40,7 @@ export const trails = [
     x: 439,
     z: -664,
     entry: [483, -631, -0.94],
-    note: 'Cross the northeast snowfield. Approach steep slopes at an angle.',
+    note: 'Cross the northeast snowfield. Keep moving uphill to climb steep slopes.',
   },
   {
     name: 'Saltwind Point',

@@ -23,7 +23,8 @@ export function resetBody(p) {
     lift: 0,
     pull: 0,
     turn: 0,
-    slip: 0,
+    scramble: 0,
+    surfaceSpeed: 0,
     grounded: true,
     air: false,
     low: false,
@@ -46,7 +47,7 @@ export function resetBody(p) {
 }
 
 export function startSlide(p) {
-  if (!p.grounded || p.sliding || p.slideLock > 0) return
+  if (!p.grounded || p.scramble > 0.5 || p.sliding || p.slideLock > 0) return
   // Cancelling and re-entering a slide must not stack sprint boosts.
   p.slideLock = 0.45
   const speed = Math.min(13.5, Math.max(6.2, p.speed + 0.76))
@@ -69,12 +70,14 @@ function drive(p, tx, tz, rate, limit, h) {
 }
 
 function walk(p, wx, wz, sprint, gx, gz, h) {
-  const slope = hypot(gx, gz)
-  const uphill = (gx * wx + gz * wz) / Math.max(0.001, hypot(wx, wz))
-  // Lose traction continuously near a cliff. Cross-slope movement still
-  // works, so the runner can angle across a steep slope to find a route.
-  const slip = clamp((slope - 1.38) / 0.92, 0, 1)
-  p.slip = slip
+  const amount = hypot(wx, wz)
+  // Keep facing the last handhold when the stick returns to neutral.
+  const holding = amount < 0.01 && p.scramble > 0.01
+  const uphill = holding
+    ? gx * sin(p.heading) - gz * cos(p.heading)
+    : (gx * wx + gz * wz) / Math.max(0.01, amount)
+  const grip = p.sliding || p.low ? 0 : clamp((uphill - 0.72) / 0.65, 0, 1)
+  p.scramble = damp(p.scramble, grip, 13, h)
   if (p.sliding) {
     p.slideTime += h
     const speed = hypot(p.vx, p.vz)
@@ -86,10 +89,10 @@ function walk(p, wx, wz, sprint, gx, gz, h) {
     p.vx = v * sin(dir)
     p.vz = -v * cos(dir)
     if (v < 2.625 || p.slideTime > 3.4) p.sliding = false
-  } else if (hypot(wx, wz) < 0.01 && slip === 0) {
+  } else if (amount < 0.01) {
     const speed = hypot(p.vx, p.vz)
     // Constant rolling resistance plus speed-dependent braking.
-    const friction = 5.65,
+    const friction = 5.65 + 22 * p.scramble,
       drag = 2.4
     const v = Math.max(0, (speed + friction / drag) * exp(-drag * h) - friction / drag)
     const k = speed > 0.001 ? v / speed : 0
@@ -98,8 +101,15 @@ function walk(p, wx, wz, sprint, gx, gz, h) {
   } else {
     const drag = 1 + 0.81 * Math.max(0, uphill) + 0.43 * Math.max(0, uphill - 0.6) ** 2
     const pace = ((p.low ? 1.7 : sprint ? 7.72 : 4.45) * (1 + clamp(-uphill * 0.18, 0, 0.15))) / drag
+    // Project the climbing speed along the slope onto the horizontal plane.
+    const climbPace = (sprint ? 2.65 : 1.65) / hypot(1, uphill)
+    const speed = pace + (climbPace - pace) * grip
+    // Keep the downhill drift on descents, where gravity helps the player.
+    const slope = hypot(gx, gz)
+    const slip = clamp((slope - 1.38) / 0.92, 0, 1) * clamp(-uphill, 0, 1)
     const drift = (slip * 4.5) / Math.max(0.01, slope)
-    drive(p, wx * pace * (1 - slip) - gx * drift, wz * pace * (1 - slip) - gz * drift, 7.7, 34, h)
+    const traction = speed * (1 - slip)
+    drive(p, wx * traction - gx * drift, wz * traction - gz * drift, 7.7 + 10 * grip, 34, h)
   }
 }
 
@@ -194,7 +204,7 @@ function vertical(p, ground, hold, h) {
 function integrate(p, input, env, h) {
   const { wx, wz, sprint, hold } = input
   const { height, resolve } = env
-  const { x, z, speed } = p
+  const { x, y, z, speed } = p
   const floor = height(x, z)
   p.land = Math.max(0, p.land - h * 5.5)
   p.slideLock = Math.max(0, p.slideLock - h)
@@ -235,8 +245,10 @@ function integrate(p, input, env, h) {
     vertical(p, height(mx, mz), hold, h)
   }
   p.grounded = !p.air && !p.swim && !p.climb
+  if (!p.grounded) p.scramble = damp(p.scramble, 0, 22, h)
   p.speed = hypot(p.vx, p.vz)
   p.gait = Math.min(p.speed, hypot(p.x - x, p.z - z) / h)
+  p.surfaceSpeed = p.grounded ? hypot(p.gait, (p.y - y) / h) : 0
   const moving = p.speed > 0.14
   const facing = moving ? atan2(p.vx, -p.vz) : hypot(wx, wz) > 0.05 ? atan2(wx, -wz) : p.heading
   const turn = angleDelta(facing - p.heading)

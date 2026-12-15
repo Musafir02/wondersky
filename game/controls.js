@@ -125,7 +125,8 @@ export function controls(canvas, obstacles) {
   let energy = 1,
     rest = 0,
     tired = false
-  let zoom = 0,
+  let climbFraming = 0,
+    zoom = 0,
     drop = 0,
     baseFov = 0,
     cameraHeight
@@ -147,13 +148,13 @@ export function controls(canvas, obstacles) {
   function resetMotion() {
     cameraHeight = undefined
     energy = 1
-    rest = zoom = drop = 0
+    rest = zoom = drop = climbFraming = 0
     tired = false
     resetBody(player)
   }
   function crouch() {
     const p = player
-    if (p.climb || p.swim || p.air || byId('panel').open) return
+    if (p.climb || p.scramble > 0.5 || p.swim || p.air || byId('panel').open) return
     if (p.sliding || p.low) {
       p.sliding = false
       p.low = false
@@ -202,7 +203,7 @@ export function controls(canvas, obstacles) {
     }
     holdTimer = Math.max(0, holdTimer - dt)
     stepMotion(p, cmd, env, dt)
-    if (sprint && p.gait > 2.6 && !p.air) {
+    if (sprint && (p.gait > 2.6 || (p.scramble > 0.5 && p.surfaceSpeed > 0.5)) && !p.air) {
       energy = Math.max(0, energy - dt / 5.5)
       rest = 1
       if (!energy) tired = true
@@ -218,6 +219,7 @@ export function controls(canvas, obstacles) {
     const desired = p.swim ? Math.max(0.33, p.y + 0.65) : Math.max(0.33, p.y + 1.04 - drop)
     cameraHeight = cameraHeight === undefined ? desired : damp(cameraHeight, desired, p.air ? 7 : 15)
     cameraHeight = clamp(cameraHeight, desired - 0.44, desired + 0.44)
+    climbFraming = damp(climbFraming, p.scramble, 6, dt)
     zoom = 6 * p.boost + 4 * p.slide
   }
   function motionCamera() {
@@ -255,7 +257,7 @@ export function controls(canvas, obstacles) {
       pivot + high,
       player.z + z + Math.sin(yaw) * offset,
     )
-    camera.rotation.set(0.155 - Math.atan2(high, back), -yaw, 0, 'YXZ')
+    camera.rotation.set(0.155 * (1 - climbFraming) - Math.atan2(high, back), -yaw, 0, 'YXZ')
     camera.updateMatrixWorld()
   }
   travel(0)
