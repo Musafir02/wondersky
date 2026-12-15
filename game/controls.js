@@ -8,8 +8,19 @@ import { createMotion, resetBody, stepMotion, startSlide, canGlide, toggleGlider
 const byId = (id) => document.getElementById(id)
 export function controls(canvas, obstacles) {
   const player = createMotion()
-  const height = (x, z) => surfaceAt(x, z, player.y, terrainHeight(x, z))
   const cells = new Map()
+  const stepHeight = .24
+  function height(x, z) {
+    let floor = surfaceAt(x, z, player.y, terrainHeight(x, z))
+    const cell = cells.get(Math.floor(x / 8) * 512 + Math.floor(z / 8))
+    if (!cell) return floor
+    for (const o of cell) {
+      if (!o.halfX || o.top <= floor || o.top > player.y + stepHeight) continue
+      const [u, v] = local(o, x, z)
+      if (Math.abs(u) < o.halfX + .12 && Math.abs(v) < o.halfZ + .12) floor = o.top
+    }
+    return floor
+  }
   function add(item) {
     const radius = item.halfX ? Math.hypot(item.halfX, item.halfZ) + .4 : 0
     for (let i = Math.floor((item.x - radius) / 8); i <= Math.floor((item.x + radius) / 8); i++)
@@ -162,7 +173,7 @@ export function controls(canvas, obstacles) {
         const cell = cells.get(i * 512 + j)
         if (!cell) continue
         for (const o of cell) {
-          if (o.top < y + 0.24) continue
+          if (o.top <= y + stepHeight) continue
           if (o.halfX) {
             if (o.bottom > y + 1.6 || i !== a || j !== b) continue
             const [u, v] = local(o, x, z)

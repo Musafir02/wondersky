@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { height } from '../src/world.js'
 import { gorgeX, gorgeZ, inGorge } from './gorge-terrain.js'
-import { hillX, hillZ } from './regions.js'
+import { aqueduct, hillX, hillZ } from './regions.js'
 
 export const trails = [
   {
@@ -79,7 +79,7 @@ export const trails = [
     z: hillZ,
     entry: [-212, hillZ, -Math.PI / 2],
     pitch: .46,
-    note: 'Climb the terraced causeway through the eastern gate to the ruined abbey. The aqueduct lies to the north.',
+    note: 'Climb the main stairs to the abbey or turn right at the gap in the railing to cross the aqueduct.',
   },
 ]
 const key = 'alder.survey.1'
@@ -163,6 +163,7 @@ export function survey(scene) {
 }
 export function biome(p) {
   if (inGorge(p.x, p.z)) return 'Waterfall Gorge'
+  if (p.x >= aqueduct.x && p.x <= aqueduct.end && Math.abs(p.z - aqueduct.z) <= aqueduct.halfWidth) return 'Ancient Highlands'
   if (p.x > -6 && p.x < 51 && Math.abs(p.z - 56) < 2.4 && p.y > 1) return 'Starter Valley'
   if (Math.hypot(p.x - hillX, (p.z - hillZ) * 1.18) < 103) return 'Ancient Highlands'
   if (p.x > -85 && p.x < -17 && p.z > 5 && p.z < 97) return 'Starter Valley'

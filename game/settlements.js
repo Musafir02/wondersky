@@ -1,6 +1,6 @@
 import { height, scene } from '../src/world.js'
 import { builders, stone, trim, moss } from './masonry.js'
-import { hillX, hillZ, summit, hillRadius } from './regions.js'
+import { hillX, hillZ, summit, hillRadius, aqueduct as bridge, aqueductHeight } from './regions.js'
 import { regionalShadows } from './light.js'
 import { village } from './village.js'
 
@@ -28,7 +28,6 @@ function citadel({ site, random }) {
     base.box(0, -1.4, 0, size + .84, 2.37, size + .84, stone, .85)
     base.box(0, .97, 0, size + .97, .39, size + .97, trim)
     base.box(0, 1.36, 0, size, tall - 1.36, size, stone, .92)
-    base.solid(0, -1, 0, size, tall + 1, size)
     for (const h of [tall * .55, tall - .48, tall + 5.2]) base.box(0, h, 0, size + .58, .5, size + .58, trim, 1.17)
     for (let i = 0; i < 4; i++) {
       const a = i * PI / 2, d = size / 2 - .55
@@ -59,6 +58,9 @@ function citadel({ site, random }) {
   for (const side of [-1, 1]) {
     const ends = [[2.1, 18.51], [11.85, 18.51], [2.1, 26.3]].map(([u, v]) => [side * u, v])
     facade.prism(side === 1 ? ends : ends.reverse(), 0, 2.01, stone)
+    for (let i = 0; i < 10; i++) {
+      facade.solid(side * (2.59 + i * .975), 18.51, 0, .975, 7.79 - i * .779, 2.01)
+    }
     facade.box(6.97 * side, 22.15, 0, 12.72, .52, 2.44, trim, 1.2, false, -side * .675)
     const nave = site(hillX - 1, summit, hillZ + side * 11)
     for (let i = 1; i <= 3; i++) {
@@ -111,10 +113,11 @@ function ramparts({ site, random }) {
     const u = (i + .5) * .5
     const y = -.48 * u
     const offset = (i % 2 === 0 ? .44 : -.53) + random() * .26
-    stair.box(u, y - .21, (offset - 2) / 2, .49, .32, 2 + offset, trim, .9 + random() * .19)
-    stair.box(u, y - .21, (offset + 2) / 2, .49, .32, 1.98 - offset, trim, .9 + random() * .19)
+    stair.box(u, y - .21, (offset - 2) / 2, .49, .32, 2 + offset, trim, .9 + random() * .19, false)
+    stair.box(u, y - .21, (offset + 2) / 2, .49, .32, 1.98 - offset, trim, .9 + random() * .19, false)
     if (i % 3 === 0) for (const side of [-1, 1]) {
-      stair.box(u, y - .86, side * 2.3, 1.65, 1.17, .57, stone, .99, false, -.448)
+      if (side < 0 && Math.abs(hillX + 25 + u - bridge.junction) < 2.8) continue
+      stair.box(u, y - .86, side * 2.3, 1.65, 1.17, .57, stone, .99, true, -.448)
       if (i % 21 === 0) {
         stair.box(u, y - .56, side * 2.3, 1, 1.88, .96, stone, .93)
         stair.box(u, y + 1.32, side * 2.3, 1.2, .28, 1.19, trim, 1.22)
@@ -132,6 +135,7 @@ function ramparts({ site, random }) {
       const [x, z] = point(i), [a, b] = point(i + 1)
       const u = (x + a) / 2, v = (z + b) / 2
       if ((u > hillX && Math.abs(v - hillZ) < 9) || random() < .19) continue
+      if (Math.abs(u - bridge.junction) < 7 && v > bridge.z - 7 && v < hillZ) continue
       const h = summit - (r - 32) / 15 * 8.5
       if (height(u, v) > h + 1) continue
       const { box } = site(u, h, v, atan2(z - b, a - x))
@@ -139,34 +143,54 @@ function ramparts({ site, random }) {
       const crest = random() < .25 ? -random() * 2.1 : random() * .5
       box(0, -9, 0, w + .27, 9 + crest, 1.71, stone, .91, true)
       box(0, crest, 0, w + .15, .34, 1.92, trim, 1.01)
-      if (random() < .42) box(0, crest + .29, 0, w * random(), .13, 1.74, moss)
+      if (random() < .42) box(0, crest + .29, 0, w * random(), .13, 1.74, moss, 1, false)
       if (i % 3 === 0) box(-w * .42, -9, 0, 1.42, 9.44 + crest, 2.71, stone, 1)
     }
   }
 }
 
 function aqueduct({ site, random }) {
-  const { box, arch } = site(-249, 0, -46)
-  for (let i = 0; i <= 5; i++) {
-    const x = i * 14
-    const base = height(x - 249, -46) - 3
+  const { box, arch } = site(bridge.x, 0, bridge.z)
+  for (let i = 0; i <= bridge.arches; i++) {
+    const x = i * bridge.span
+    const base = Math.min(21, height(x + bridge.x, bridge.z) - 3)
     box(x, base, 0, 3.76, 24 - base, 4.5, stone, .97, true)
     box(x, 23.38, 0, 4.4, .9, 5.03, trim, 1.16)
     box(x, 24, 0, 3.76, 7.2, 4.5)
     box(x, 31.2, 0, 4.14, .83, 5.03, trim, 1.04)
-    if (i === 5) break
+    if (i === bridge.arches) break
     arch(x + 7, 24, 0, 5.14, 5.34, 4.48, .91, 31.2, 23)
     box(x + 7, 31.2, 0, 10.18, .83, 5.03, trim, 1.04)
     for (let j = 0; j < 7; j++) {
-      if (random() < .24) continue
+      if (random() < .24 || Math.abs(bridge.x + x + j * 2 - bridge.junction) < 3.5) continue
       box(x + j * 2, 32.02, 1.86, 2, .55 + random() * .52, .77)
+    }
+  }
+  const descent = site(bridge.descent, 0, bridge.z)
+  const length = bridge.end - bridge.descent
+  for (let start = 0; start < length; start += bridge.span) {
+    const low = aqueductHeight(bridge.descent + start + bridge.span)
+    const crown = low - 1
+    const center = start + bridge.span / 2
+    if (crown > 5) {
+      const rise = Math.min(4.9, crown - 5)
+      descent.arch(center, crown - rise - .72, 0, 5.1, rise, 4.48, .66, crown)
+      for (const edge of [-1, 1])
+        descent.box(center + edge * 6.05, 0, 0, 1.92, crown, 4.5)
+    }
+    for (let i = 0; i < bridge.span * 2; i++) {
+      const x = start + i * .5 + .25
+      const h = aqueductHeight(bridge.descent + x)
+      const base = crown > 5 ? crown : 0
+      descent.box(x, base, 0, .5, h - .31 - base, 4.5)
+      descent.box(x, h - .31, 0, .5, .31, bridge.halfWidth * 2, trim, .9 + random() * .18, false)
     }
   }
 }
 
 export function makeRegions(renderer, solids, compact) {
   village(solids)
-  const highlands = builders(solids, 491)
+  const highlands = builders(solids, 491, true)
   citadel(highlands)
   ramparts(highlands)
   aqueduct(highlands)

@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { camera, height } from '../src/world.js'
 import { trails, biome } from './trails.js'
-import { drawRoads, houses, hillX, hillZ } from './regions.js'
+import { aqueduct, drawRoads, houses, hillX, hillZ } from './regions.js'
 import { gorgeX, gorgeZ, streamCenter, streamWidth, bridgeZ, lip } from './gorge-terrain.js'
 
 const get = (id) => document.getElementById(id)
@@ -78,7 +78,7 @@ function gorgeChart(image) {
   drawRoads(ctx)
   ctx.fillStyle = '#623e25'
   for (const [x, z, w, d] of houses) ctx.fillRect(x - w / 2, z - d / 2, w, d)
-  ctx.fillRect(-250, -48, 73, 5)
+  ctx.fillRect(aqueduct.x - 2, aqueduct.z - aqueduct.halfWidth, aqueduct.end - aqueduct.x + 2, aqueduct.halfWidth * 2)
   return chart
 }
 

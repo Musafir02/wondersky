@@ -115,7 +115,7 @@ function well(site, x, z) {
 }
 
 function bridge(site) {
-  const { box, arch, prism } = site(23, 0, crossing)
+  const { box, arch, prism, solid } = site(23, 0, crossing)
   for (const x of [-19.5, -6.5, 6.5, 19.5]) {
     const h = Math.abs(x) > 10 ? 1.15 : 1.55
     box(x, -5, 0, 2.62, h + 5, 4.22, stone, .94, true)
@@ -137,6 +137,7 @@ function bridge(site) {
     box(x, y - .5, 0, 1.02 / cos(tilt), .5, 4.57, stone, 1.11, false, tilt)
     if (Math.abs(x) > 20) box(x, -3, 0, 1.01, y + 2.59, 4.15, stone)
     for (const side of [-1, 1]) {
+      solid(x, y - .08, side * 2.1, 1, .74, .45)
       box(x, y - .08, side * 2.1, 1.02 / cos(tilt), .62, .34, stone, 1, false, tilt)
       box(x, y + .51, side * 2.1, 1 / cos(tilt), .15, .45, trim, 1.19, false, tilt)
     }
@@ -185,11 +186,15 @@ export function village(solids) {
     [-72, 46, -65, 36], [-24, 30, -34, 26], [-49, 62, -39, 63], [-7, 38, -6, 50]]) {
     const n = Math.ceil(hypot(a - x, b - z) / 2.65)
     const step = hypot(a - x, b - z) / n
-    const { box } = site(x, 0, z, atan2(z - b, a - x))
+    const { box, solid } = site(x, 0, z, atan2(z - b, a - x))
     let last
     for (let i = 0; i <= n; i++) {
       const y = height(x + (a - x) * i / n, z + (b - z) * i / n)
-      box(i * step, y - .22, 0, .17, 1.45, .17, wood, 1.16)
+      box(i * step, y - .22, 0, .17, 1.45, .17, wood, 1.16, true)
+      if (i) {
+        const bottom = Math.min(last, y) - .22
+        solid((i - .5) * step, bottom, 0, step, Math.max(last, y) + 1.08 - bottom, .12)
+      }
       if (i) for (const v of [.42, .96])
         box((i - .5) * step, (last + y) / 2 + v, 0, hypot(y - last, step), .12, .11, wood, 1.25, false, atan2(y - last, step))
       last = y

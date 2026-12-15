@@ -4,6 +4,14 @@ const { abs, hypot, sin, cos } = Math
 export const summit = 54
 export const hillX = -306, hillZ = -24
 export const crossing = 56
+export const aqueduct = {
+  x: -249, z: -46, top: 32.03, span: 14, arches: 5, halfWidth: 2.5,
+  junction: -246, descent: -177, end: -121, foot: 2.7,
+}
+export function aqueductHeight(x) {
+  const { top, descent, end, foot } = aqueduct
+  return lerp(top, foot, clamp((x - descent) / (end - descent), 0, 1))
+}
 export const houses = [
   [-26, 39, 9, 12, .21, 2],
   [-49, 43, 13, 11, .54, 2],
@@ -20,6 +28,8 @@ export const roads = [
   [[-38, 27], [-20, 22]],
   [[-18, 83], [-23, 69], [-30, 66], [-32, 57]],
   [[-145, 15], [-189, 35], [-226, 19], [-240, -6], [-238, -24]],
+  [[aqueduct.junction, hillZ], [aqueduct.junction, aqueduct.z]],
+  [[aqueduct.end, aqueduct.z], [-107, -41], [-90, -22]],
 ]
 
 function smooth(a, b, x) {
@@ -49,7 +59,15 @@ export function highlandHeight(x, z, original) {
   y += smooth(31, 55, r) * grain * .68
   y = lerp(y, original, smooth(78, 108, r))
   const ramp = lerp(summit, 6, clamp((u - 25) / 100, 0, 1))
-  return lerp(y, ramp + grain * .055, smooth(18, 25, u) * (1 - smooth(3, 10, abs(v))) * (1 - smooth(102, 121, u)))
+  y = lerp(y, ramp + grain * .055, smooth(18, 25, u) * (1 - smooth(3, 10, abs(v))) * (1 - smooth(102, 121, u)))
+  const dx = abs(x - aqueduct.junction)
+  if (dx < 10 && z < hillZ - 2 && z > aqueduct.z - 9) {
+    const landing = smooth(hillZ - 9, hillZ - 2, z)
+    const branch = lerp(aqueduct.top - .04, ramp, landing)
+    const blend = (1 - smooth(2.6, 9, dx)) * smooth(aqueduct.z - 9, aqueduct.z - 2, z)
+    y = lerp(y, branch, blend)
+  }
+  return y
 }
 
 const resolution = 2, width = 1024, depth = 512
@@ -116,7 +134,8 @@ export function pathAt(x, z) {
 
 export function clearRegion(x, z) {
   if (x < -448 || x > 64 || z < -128 || z > 128) return false
-  if (hypot(x - hillX, z - hillZ) < 39 || (x > -257 && x < -169 && abs(z + 46) < 5)) return true
+  if (hypot(x - hillX, z - hillZ) < 39 ||
+      (x > aqueduct.x - 8 && x < aqueduct.end + 5 && abs(z - aqueduct.z) < 5)) return true
   if (x > -72 && x < 52 && abs(z - crossing) < 6) return true
   return pathAt(x, z) > 0 || pathAt(x - 2, z) > 0 || pathAt(x + 2, z) > 0 ||
     pathAt(x, z - 2) > 0 || pathAt(x, z + 2) > 0

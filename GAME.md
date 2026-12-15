@@ -2,7 +2,7 @@
 
 Start on the west bank and follow the gold diamond to Willow Bend. Walk within four metres of the flag to survey it. You can explore the whole valley in any order, including after the final flag. The playable terrain spans roughly 1.95 × 1.46 km.
 
-Open the map with M to travel to Starter Valley (8) or Ancient Highlands (9). Cross the arched bridge to the chalets, then follow the west road through Elk Meadow. The stone stairs lead up to the abbey courtyard. Look north from the stairs for the aqueduct.
+Open the map with M to travel to Starter Valley (8) or Ancient Highlands (9). Cross the arched bridge to the chalets, then follow the west road through Elk Meadow. The stone stairs lead up to the abbey courtyard. Turn right through the gap halfway up the stairs to reach the aqueduct. The eastern staircase descends to the meadow.
 
 ## Play
 

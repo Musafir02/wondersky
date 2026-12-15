@@ -77,7 +77,7 @@ function surfaces() {
   }`, { side: T.DoubleSide, defines: { PLAYER: 1 } })
 }
 
-export function builders(solids, seed) {
+export function builders(solids, seed, structural = false) {
   const random = mulberry32(seed)
   const positions = [], normals = [], uv = [], finishes = [], indices = []
   const a = new T.Vector3(), b = new T.Vector3()
@@ -115,7 +115,7 @@ export function builders(solids, seed) {
       const [px, py, pz] = world(u, v, w)
       solids.push({ x: px, z: pz, bottom: py, top: py + h, c, s, halfX: width / 2, halfZ: depth / 2 })
     }
-    function box(u, v, w, width, h, depth, kind = stone, value = 1, hard = false, tilt = 0) {
+    function box(u, v, w, width, h, depth, kind = stone, value = 1, hard = structural, tilt = 0) {
       const l = width / 2, r = h / 2
       const points = [[-l, -r], [l, -r], [l, r], [-l, r]].map(([i, j]) =>
         [u + i * cos(tilt) - j * sin(tilt), v + r + j * cos(tilt) + i * sin(tilt)])
@@ -129,6 +129,11 @@ export function builders(solids, seed) {
           v + (rise + border) * sin(k * PI / count),
         ]
         const a = point(i, rim), b = point(i + 1, rim)
+        if (structural) {
+          const [left, low] = point(i + 1, 0), [right, high] = point(i, 0)
+          const bottom = Math.min(low, high)
+          solid((left + right) / 2, bottom, w, right - left, (crown || Math.max(a[1], b[1])) - bottom, depth)
+        }
         const key = i === (count - 1) / 2
         if (crown) prism([a, [a[0], crown], [b[0], crown], b], w, depth, stone, .94)
         prism([point(i, 0), a, b, point(i + 1, 0)],
