@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { createMotion, resetBody, startSlide, stepMotion, toggleGlider } from '../game/physics.js'
 import { sculptGorge } from '../game/gorge-terrain.js'
 import { mulberry32 } from '../src/core.js'
+import { vegetationContact } from '../src/brush.js'
 
 const idle = { wx: 0, wz: 0, sprint: false, hold: false }
 const go = { wx: 0, wz: -1, sprint: true, hold: false }
@@ -252,3 +253,46 @@ for (let i = 0; i < 400; i++) {
   })
 }
 check('400 terrain runs, peak speed', peak, 7, 13.51)
+
+function contactTest(fps) {
+  const uniforms = {}
+  const touch = vegetationContact(uniforms)
+  const p = spawn(flat, -2, -2)
+  const pixels = uniforms.brushMap.value.image.data
+  const peak = () => {
+    let pressure = 0
+    for (let i = 2; i < pixels.length; i += 4) pressure = Math.max(pressure, pixels[i])
+    return pressure
+  }
+  const dt = 1 / fps
+  touch(p, dt, -3)
+  assert.equal(peak(), 0)
+  p.grounded = false
+  touch(p, dt, 0)
+  assert.equal(peak(), 0)
+  p.grounded = true
+  touch(p, dt, 0)
+  const standing = peak()
+  p.gait = 7.7
+  p.z -= p.gait * dt
+  touch(p, dt, 0)
+  const sprinting = peak()
+  startSlide(p)
+  p.z -= p.gait * dt
+  touch(p, dt, 0)
+  const sliding = peak()
+  assert.ok(standing > 0 && standing < sprinting && sprinting < sliding)
+  assert.ok(pixels.some((v, i) => i % 4 === 1 && v < 55 && pixels[i + 1] > 210))
+  p.grounded = false
+  for (let i = 0; i < fps; i++) touch(p, dt, 0)
+  assert.ok(peak() < sliding * .46 && peak() > sliding * .4)
+  for (let i = 0; i < 4 * fps; i++) touch(p, dt, 0)
+  assert.equal(peak(), 0)
+  p.grounded = true
+  touch(p, dt, 0)
+  const footprint = pixels.filter((v, i) => i % 4 === 2 && v > 0).length
+  p.x += 100
+  touch(p, dt, 0)
+  assert.equal(pixels.filter((v, i) => i % 4 === 2 && v > 0).length, footprint)
+}
+for (const fps of [24, 60, 120]) contactTest(fps)

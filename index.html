@@ -33,6 +33,7 @@
       </header>
       <canvas id="compass" width="760" height="100"></canvas>
       <nav>
+        <span id="fps"><b>–</b> FPS</span>
         <button id="sound" aria-label="Turn sound on" title="Sound (V)">
           <svg viewBox="0 0 24 24">
             <path d="M3 9h4l5-4v14l-5-4H3z" />
@@ -109,6 +110,7 @@
             </select>
           </label>
         </div>
+        <label class="fps-setting"><input type="checkbox" id="showFps" checked /> Show FPS (F)</label>
         <p id="help"></p>
         <button id="resume" class="primary">Continue exploring</button>
         <button id="outfit" hidden>Return to Mixamo</button>

@@ -117,6 +117,34 @@ small {
 nav {
   gap: 10px;
 }
+#fps {
+  padding: 5px 10px;
+  border-radius: 14px;
+  background: #0e202ac4;
+  color: var(--gold);
+  font: 650 11px/16px system-ui;
+  letter-spacing: .06em;
+  white-space: nowrap;
+}
+#fps b {
+  color: #fffdf5;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.fps-setting {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.fps-setting input {
+  margin: 0;
+  width: 17px;
+  height: 17px;
+  accent-color: var(--gold);
+}
 nav button,
 .touch {
   display: grid;
@@ -559,7 +587,13 @@ dialog .primary:hover {
   }
   #compass {
     width: min(64vw, 360px);
-    top: calc(var(--top) + 60px);
+    top: calc(var(--top) + 70px);
+  }
+  #fps {
+    position: absolute;
+    top: 45px;
+    right: 0;
+    padding: 3px 8px;
   }
   nav {
     gap: 6px;

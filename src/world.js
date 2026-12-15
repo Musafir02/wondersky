@@ -235,10 +235,11 @@ vec3 shadeGround(vec3 color, vec3 point, vec3 normal, float relief, float roughn
 export const meadowColor = `
 uniform sampler2D fieldGrain;
 vec3 meadowTint(vec2 q,float warmth){
-  float dry=.5+.27*sin(q.x*.16+q.y*.09)+.23*cos(q.y*.18-q.x*.07);
-  float variation=textureLod(fieldGrain,q*.00037,0.).r;
-  float sunlit=smoothstep(.24,.95,dry*.42+warmth*.35+variation*.31);
-  return mix(vec3(.272,.428,.157),vec3(.63,.568,.256),sunlit);
+  float dry=textureLod(fieldGrain,(q*.052+.5)/256.,0.).r;
+  float variation=textureLod(fieldGrain,(q*.31+.5)/256.,0.).r;
+  float straw=smoothstep(.48,.94,dry*.68+variation*.24+warmth*.08);
+  vec3 leaf=mix(vec3(.211,.354,.168),vec3(.366,.468,.202),variation);
+  return mix(leaf,vec3(.49,.45,.243),straw);
 }
 `
 
@@ -347,8 +348,8 @@ export function terrain(build) {
         float viewRange=distance(cameraPosition,p);
         float fibre=texture2D(fieldGrain,q*vec2(.076,.047),-.65).r;
         float tips=textureLod(fieldGrain,q*.013,smoothstep(32.,165.,viewRange)*1.8).r;
-        float rootShade=mix(.72,1.,smoothstep(4.,21.,viewRange));
-        vec3 field=meadowTint(q,m.b)*rootShade*(.25+.52*grain+.49*fibre+.52*tips);
+        float rootShade=mix(.69,.94,smoothstep(4.,25.,viewRange));
+        vec3 field=meadowTint(q,m.b)*rootShade*(.15+.47*grain+.74*fibre+.43*tips);
         base=mix(base,field,cover*(1.-.55*m.g)*.94);
         vec3 litter=earth*vec3(.93,.96,.89)*(.73+.63*grain);
         base=mix(base,litter,cover*min(1.,canopy.x*.86+m.g*.57));

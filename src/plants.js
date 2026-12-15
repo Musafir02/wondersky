@@ -181,7 +181,7 @@ function deadfall(x, z, angle, length, radius) {
   return new T.Matrix4().compose(center, rotation, scale)
 }
 
-export function plants(game = false) {
+export function plants(game = false, solids) {
   const { canopyAt, stamp } = forestFloor()
   const scatter = groundCover(game, canopyAt)
   const trees = []
@@ -195,6 +195,7 @@ export function plants(game = false) {
   }
   function plant(x, z, h, seed) {
     const y = height(x, z) - Math.min(.23, h * .035)
+    solids?.push({ x, z, r: h * .0135, bottom: y, top: y + h })
     const index = trees.length
     const packed = Math.floor(y * 64) + seed * .99
     trees.push(x, z, h, packed)
@@ -223,7 +224,7 @@ export function plants(game = false) {
     }
   }
   const roots = new Float32Array(trees)
-  const updateUnderstory = understory(game, canopyAt, stamp)
+  const updateUnderstory = understory(game, canopyAt, stamp, solids)
   const foliage = foliageMaterial(game)
   for (const grove of groves.values()) crowns(new Float32Array(grove.roots), foliage, grove.bounds)
   let maxPerCell = 0
@@ -257,10 +258,11 @@ export function plants(game = false) {
   let lastX, lastZ
   return function update() {
     const u = Math.floor(camera.position.x / 8), v = Math.floor(camera.position.z / 8)
-    if (lastX === u && lastZ === v) return branches.update(false)
+    const changed = lastX !== u || lastZ !== v
+    scatter(u, v, changed)
+    if (!changed) return branches.update(false)
     lastX = u
     lastZ = v
-    scatter(u, v)
     updateUnderstory(u, v)
     branches.reset()
     stems.count = logs.count = 0

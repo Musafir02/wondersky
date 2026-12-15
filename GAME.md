@@ -37,7 +37,10 @@ Open the standalone `Wondersky-Game.html` or extract the play ZIP and open `inde
 | Swim | Walk into deep water | Walk into deep water |
 | Trail map | M or click the objective | Map icon or objective |
 | Wind, waves, footsteps and storms | V | Speaker icon |
+| Show or hide the FPS counter | F | Pause and select Show FPS |
 | Pause or resume | Esc | Pause or close button |
+
+Try the waist-high grass beside the riverbank fence or around the pines in Elk Meadow. Walk through it to part the stems, then sprint and slide to leave a wider track. Grass and flowers spring back after you pass. Low branches flex on contact and tree trunks block movement.
 
 **First flight.** Open the map, select Icefall Pass and choose **Go to trailhead**. Face downhill and use **Glide**. The same prompt appears at steep drops and during high falls elsewhere in the valley. Release the stick to glide straight. You can look around independently while flying. The wing folds on landing or water entry. Folding early puts you in free fall. You can reopen with enough height left.
 
