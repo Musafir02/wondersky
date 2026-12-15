@@ -35,12 +35,14 @@ export async function loadModel(file, source) {
       thigh: node('upleg', 'upperleg', 'thigh'),
       shin: node('leg', 'lowerleg', 'shin'),
       foot: node('foot'),
+      toe: node('toebase', 'toe'),
       arm: node('arm', 'upperarm'),
       elbow: node('forearm', 'lowerarm'),
       hand: node('hand'),
+      finger: node('handmiddle3'),
     }
   })
-  if (!hips || !spine || !head || limbs.some((l) => Object.values(l).some((o) => !o)))
+  if (!hips || !spine || !head || limbs.some(({ thigh, shin, foot, arm, elbow, hand }) => !(thigh && shin && foot && arm && elbow && hand)))
     throw Error('Choose a Y-up humanoid GLB with Mixamo joint names, including feet and hands.')
   const root = new T.Group(),
     fit = new T.Group()
@@ -104,5 +106,12 @@ export async function loadModel(file, source) {
   function grip(index, point) {
     return limbs[index].hand.localToWorld(point.set(0, -0.064 / scale, 0))
   }
-  return { root, pose, dispose, upper, lower, sole, standing, grip, feet: limbs.map(limb => limb.foot) }
+  const contacts = {
+    probes: [{ bone: hips, radius: .14 }, { bone: spine, radius: .14 }, { bone: head, radius: .12 }],
+    chains: limbs.flatMap(({ arm, elbow, hand, finger, thigh, shin, foot, toe }) => [
+      { upper: arm, lower: elbow, end: hand, tip: finger, radius: .045 },
+      { upper: thigh, lower: shin, end: foot, tip: toe, radius: .065 },
+    ]),
+  }
+  return { root, pose, dispose, upper, lower, sole, standing, grip, feet: limbs.map(limb => limb.foot), contacts }
 }

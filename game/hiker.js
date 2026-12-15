@@ -7,7 +7,7 @@ import { clamp } from '../src/core.js'
 import { height, uniforms } from '../src/world.js'
 import { surfaceAt } from './gorge-terrain.js'
 import { aqueductHeight, onAqueduct } from './regions.js'
-import { climbContact } from './climb-contact.js'
+import { climbContact, mixamoClimbContact } from './climb-contact.js'
 
 const { sin, cos, PI } = Math
 const tau = PI * 2
@@ -132,11 +132,11 @@ export async function makeHiker(scene, url) {
   const mixamo = await loadMixamo(url, uniforms)
   receiveSunlight(mixamo.root)
   avatar.add(mixamo.root)
-  const clearRock = climbContact(mixamo.root, height)
+  const rockContact = mixamoClimbContact(mixamo.root, height)
   const feet = ['Left', 'Right'].map(side => mixamo.root.getObjectByName('mixamorig' + side + 'Foot'))
   const shadow = makeShadow(scene)
   const swap = document.getElementById('outfit')
-  let custom = null
+  let custom = null, customContact = null
   const picker = document.getElementById('modelFile')
   const openModel = document.getElementById('importModel')
   const message = document.getElementById('modelMessage')
@@ -152,6 +152,7 @@ export async function makeHiker(scene, url) {
       receiveSunlight(model.root)
       custom?.dispose()
       custom = model
+      customContact = climbContact(height, model.contacts.probes, model.contacts.chains)
       avatar.add(custom.root)
       mixamo.root.visible = false
       swap.hidden = false
@@ -166,7 +167,7 @@ export async function makeHiker(scene, url) {
   }
   swap.onclick = () => {
     custom?.dispose()
-    custom = null
+    custom = customContact = null
     mixamo.root.visible = true
     swap.hidden = true
     message.hidden = true
@@ -176,23 +177,35 @@ export async function makeHiker(scene, url) {
     sprint = 0,
     pace = 0,
     water = 0,
-    lean = 0
+    lean = 0,
+    customClimb = 0,
+    wallTurn = 0
   function pose(player, time, dt) {
-    if (custom) return customPose(player, time, dt)
+    const deck = onAqueduct(player)
+    if (custom) {
+      customContact.restore()
+      const step = customPose(player, time, dt, deck)
+      const climbing = player.climb || (player.grounded && customClimb > .12)
+      customContact.adjust(avatar, player, Boolean(climbing), deck, dt)
+      shadow(custom.feet, player.heading, player.y, player.lift, player.swim)
+      return step
+    }
     const { x, y, z, heading, lift, swim, wing, bank } = player
     const at = d => {
       const a = x + d * sin(heading), b = z - d * cos(heading)
       return surfaceAt(a, b, y, height(a, b), player)
     }
-    const deck = onAqueduct(player)
     const along = .65 * sin(heading)
     const grade = deck
       ? (aqueductHeight(x + along) - aqueductHeight(x - along)) / 1.3
       : (at(.65) - at(-.65)) / 1.3
     avatar.position.set(x, y, z)
     avatar.rotation.set(0, -heading, -.29 * bank * wing)
+    rockContact.restore()
     const step = mixamo.animate(player, dt, grade, at(Math.max(1.25, player.speed * .45)))
-    clearRock(avatar, player, grade, deck, dt)
+    const wall = mixamo.root.userData.motion === 'Climbing Up Wall' ||
+      mixamo.root.userData.motion === 'Climbing Down Wall'
+    rockContact.adjust(avatar, player, Boolean(player.climb || (player.grounded && wall)), deck, dt)
     shadow(feet, heading, y, lift, swim)
     return step
   }
@@ -209,6 +222,7 @@ export async function makeHiker(scene, url) {
       duck: d = 0,
       hang: h = 0,
       scramble = 0,
+      grounded,
       surfaceSpeed = 0,
       impact: k = 0,
       boost: b = 0,
@@ -220,6 +234,7 @@ export async function makeHiker(scene, url) {
     },
     time,
     dt,
+    deck,
   ) {
     const fx = sin(heading),
       fz = -cos(heading)
@@ -228,7 +243,10 @@ export async function makeHiker(scene, url) {
     // As the swimmer stands up in the shallows, ease the hips back
     // down to the riverbed at the same rate as the stroke fades out.
     avatar.position.set(x, swim || lift > 0 ? y : y + water * Math.max(0, waterLevel(x, z) - .18 - y), z)
-    avatar.rotation.y = -heading
+    const down = !deck && grounded && grade < -1.12 && speed > .3 && d < .1 && s < .1
+    customClimb = T.MathUtils.damp(customClimb, deck ? 0 : down ? 1 : scramble, 16, dt)
+    wallTurn = T.MathUtils.damp(wallTurn, down ? PI : 0, 18, dt)
+    avatar.rotation.y = -heading + wallTurn
     avatar.rotation.z = -0.29 * bank * wing
     pace = T.MathUtils.damp(pace, Math.min(1, speed / 0.98), 13, dt)
     water = T.MathUtils.damp(water, swim ? 1 : 0, 9, dt)
@@ -365,9 +383,9 @@ export async function makeHiker(scene, url) {
       thigh.rotation.x += (bend ? 0.44 : 0) * h
       boot.rotation.x = blend(boot.rotation.x, -thigh.rotation.x - shin.rotation.x, s)
     }
-    if (scramble > 0.001) {
-      const angle = Math.atan(Math.max(0.8, grade))
-      scramblePose(avatar, pelvis, body, head, limbs, angle, phase, scramble)
+    if (customClimb > .001 && !deck && grounded) {
+      const angle = Math.atan(Math.max(.8, Math.abs(grade)))
+      scramblePose(avatar, pelvis, body, head, limbs, angle, phase, customClimb)
     }
     if (wing > 0) {
       pelvis.rotation.y *= 1 - wing
@@ -387,7 +405,6 @@ export async function makeHiker(scene, url) {
       }
     }
     custom.pose()
-    shadow(custom.feet, heading, y, lift, swim)
     return Math.floor(phase / PI + planted)
   }
   return { avatar, pose, grip: (index, point) => (custom || mixamo).grip(index, point) }
