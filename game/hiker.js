@@ -6,6 +6,8 @@ import * as T from 'three'
 import { clamp } from '../src/core.js'
 import { height, uniforms } from '../src/world.js'
 import { surfaceAt } from './gorge-terrain.js'
+import { aqueductHeight, onAqueduct } from './regions.js'
+import { climbContact } from './climb-contact.js'
 
 const { sin, cos, PI } = Math
 const tau = PI * 2
@@ -130,6 +132,7 @@ export async function makeHiker(scene, url) {
   const mixamo = await loadMixamo(url, uniforms)
   receiveSunlight(mixamo.root)
   avatar.add(mixamo.root)
+  const clearRock = climbContact(mixamo.root, height)
   const feet = ['Left', 'Right'].map(side => mixamo.root.getObjectByName('mixamorig' + side + 'Foot'))
   const shadow = makeShadow(scene)
   const swap = document.getElementById('outfit')
@@ -179,12 +182,17 @@ export async function makeHiker(scene, url) {
     const { x, y, z, heading, lift, swim, wing, bank } = player
     const at = d => {
       const a = x + d * sin(heading), b = z - d * cos(heading)
-      return surfaceAt(a, b, y, height(a, b))
+      return surfaceAt(a, b, y, height(a, b), player)
     }
-    const grade = (at(.65) - at(-.65)) / 1.3
+    const deck = onAqueduct(player)
+    const along = .65 * sin(heading)
+    const grade = deck
+      ? (aqueductHeight(x + along) - aqueductHeight(x - along)) / 1.3
+      : (at(.65) - at(-.65)) / 1.3
     avatar.position.set(x, y, z)
     avatar.rotation.set(0, -heading, -.29 * bank * wing)
     const step = mixamo.animate(player, dt, grade, at(Math.max(1.25, player.speed * .45)))
+    clearRock(avatar, player, grade, deck, dt)
     shadow(feet, heading, y, lift, swim)
     return step
   }

@@ -1,5 +1,5 @@
 import { clamp, lerp, hash32 } from '../src/core.js'
-import { aqueduct, aqueductHeight, bridgeHeight, crossing } from './regions.js'
+import { aqueductHeight, bridgeHeight, crossing, onAqueduct, overAqueduct } from './regions.js'
 
 export const gorgeX = -160
 export const gorgeZ = -160
@@ -95,10 +95,10 @@ export function caveFloor(x, depth) {
   return .58 + .14 * sin(x) + depth * .048 + .08 * sin(depth * 1.3 + x * .5)
 }
 
-export function surfaceAt(x, z, y, ground) {
-  if (x >= aqueduct.x - 2 && x <= aqueduct.end && abs(z - aqueduct.z) <= aqueduct.halfWidth) {
+export function surfaceAt(x, z, y, ground, support) {
+  if (overAqueduct(x, z)) {
     const h = aqueductHeight(x)
-    if (y >= h - .32) return Math.max(h, ground)
+    if (y >= h - .32 || (support && onAqueduct(support))) return Math.max(h, ground)
   }
   if (x >= -4 && x <= 50 && abs(z - crossing) < 2.2 && y >= bridgeHeight(x) - .58)
     return Math.max(bridgeHeight(x), ground)

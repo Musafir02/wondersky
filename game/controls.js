@@ -12,7 +12,7 @@ export function controls(canvas, obstacles) {
   const cells = new Map()
   const stepHeight = .24
   function height(x, z) {
-    let floor = surfaceAt(x, z, player.y, terrainHeight(x, z))
+    let floor = surfaceAt(x, z, player.y, terrainHeight(x, z), player)
     const cell = cells.get(Math.floor(x / 8) * 512 + Math.floor(z / 8))
     if (!cell) return floor
     for (const o of cell) {
