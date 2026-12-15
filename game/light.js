@@ -80,6 +80,8 @@ export function receiveSunlight(root) {
       compile.call(this, program, renderer)
       program.uniforms.stoneLight = uniforms.stoneLight
       program.uniforms.stoneDepth = uniforms.stoneDepth
+      program.uniforms.pineLight = uniforms.pineLight
+      program.uniforms.pineDepth = uniforms.pineDepth
       const varying = 'varying vec3 hikerPosition;\n'
       program.vertexShader = varying + program.vertexShader.replace(
         '#include <project_vertex>',
@@ -97,6 +99,25 @@ export function receiveSunlight(root) {
 }
 
 export function regionalShadows(renderer, scene, compact) {
+  const grove = shadowMap(compact ? 1024 : 2048)
+  const local = new T.OrthographicCamera(-40, 40, 40, -40, 1, 181)
+  local.layers.set(4)
+  uniforms.pineLight = { value: new T.Matrix4() }
+  uniforms.pineDepth = { value: grove.depthTexture }
+  const focus = new T.Vector3(Infinity, Infinity, Infinity)
+  const previousSun = new T.Vector3()
+  function drawTrees(player, sun) {
+    const dx = player.x - focus.x, dy = player.y + 6 - focus.y, dz = player.z - focus.z
+    if (dx*dx + dy*dy + dz*dz < 9 && previousSun.distanceToSquared(sun) < .000009 && previousSun.y * sun.y > 0) return
+    focus.set(player.x, player.y + 6, player.z)
+    previousSun.copy(sun)
+    local.position.copy(sun).multiplyScalar(sun.y < 0 ? -90 : 90).add(focus)
+    local.lookAt(focus)
+    renderer.setRenderTarget(grove)
+    renderer.render(scene, local)
+    renderer.setRenderTarget(null)
+    uniforms.pineLight.value.multiplyMatrices(local.projectionMatrix, local.matrixWorldInverse)
+  }
   const map = shadowMap(compact ? 1024 : 2048)
   const light = new T.OrthographicCamera(-244, 244, 244, -244, 1, 610)
   const depth = new T.MeshDepthMaterial({ side: T.BackSide })
@@ -114,6 +135,7 @@ export function regionalShadows(renderer, scene, compact) {
       last.set(0,0,0)
     }
     const sun = uniforms.sun.value
+    drawTrees(player, sun)
     if (last.distanceToSquared(sun) < .000004 && last.y * sun.y > 0) return
     last.copy(sun)
     light.position.copy(sun).multiplyScalar(sun.y < 0 ? -305 : 305).add(target)
@@ -138,7 +160,9 @@ export function shadowPass(renderer, scene, avatar) {
   const matrix = new T.Matrix4()
   uniforms.hikerLight = { value: matrix }
   uniforms.hikerDepth = { value: map.depthTexture }
+  uniforms.hikerFocus = { value: new T.Vector3() }
   return function draw(p) {
+    uniforms.hikerFocus.value.set(p.x, p.y + 1.05, p.z)
     light.position.copy(uniforms.sun.value).multiplyScalar(uniforms.sun.value.y < 0 ? -6 : 6)
     light.position.x += p.x
     light.position.y += p.y + 0.8

@@ -178,7 +178,7 @@ export function atmosphere(compact) {
     light.x += warmth * 0.21
     light.z -= warmth * 0.19
     light.addScalar(flash * 0.34)
-    haze.set(.65 + .18 * lowSun, .762 + .13 * lowSun, .861 + .084 * lowSun).lerp(dusk, warmth).lerp(overcast, cloud)
+    haze.set(.62 + .16 * lowSun, .746 + .10 * lowSun, .87 + .042 * lowSun).lerp(dusk, warmth).lerp(overcast, cloud)
     haze.multiply(light).addScalar(flash * 0.13)
     scene.fog.color.setRGB(haze.x, haze.y, haze.z, T.SRGBColorSpace)
     scene.fog.density = mist * 0.75

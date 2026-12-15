@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
-import { scene, height, shader } from '../src/world.js'
+import { scene, height, shader, stoneSurface } from '../src/world.js'
 import { mulberry32, lerp } from '../src/core.js'
 import { gorgeX, gorgeZ, bridgeZ, deck, caveFloor, caveWidth, lip, streamCenter, streamWidth } from './gorge-terrain.js'
 import { waterfall } from './waterfall.js'
@@ -28,6 +28,7 @@ function stoneMaterial(instanced, masonry = false) {
       `}
       gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
     }`, `
+    ${stoneSurface}
     varying vec3 p,n;
     varying float variation;
     void main(){
@@ -37,7 +38,8 @@ function stoneMaterial(instanced, masonry = false) {
       w/=max(.001,w.x+w.y+w.z);
       vec3 q=p-vec3(${gorgeX}.0,0.,${gorgeZ}.0);
       vec3 uv=p*${masonry ? '.42' : '.15'};
-      vec3 tex=texture2D(rockMap,uv.zy).rgb*w.x+texture2D(rockMap,uv.xz).rgb*w.y+texture2D(rockMap,uv.xy).rgb*w.z;
+      vec3 tex=stoneColor(uv,w);
+      N=perturb(N,stoneSlope(uv,w)*(1.-smoothstep(40.,145.,distance(cameraPosition,p))));
       float grain=texture2D(cragMap,(p.xz+p.y*vec2(.33,.79))*.27).r;
       float moss=smoothstep(.46,.69,grain+.23*N.y);
       float strata=texture2D(cragMap,vec2(p.x*.052+p.z*.034,p.y*.29+p.x*.054)).g;
