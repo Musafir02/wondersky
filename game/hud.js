@@ -110,9 +110,12 @@ export async function setupHud(controls, survey, asset) {
       .map((p, i) => (i < total ? '<b class="done"></b>' : '<b></b>'))
       .join('')
   }
+  let pauseOnUnlock = false
   function open(showMap) {
     controls.clear()
     paused = true
+    pauseOnUnlock = false
+    if (document.pointerLockElement) document.exitPointerLock()
     atlas.hidden = !showMap
     get('pauseView').hidden = showMap
     const finished = survey.visited.size === 6
@@ -120,7 +123,7 @@ export async function setupHud(controls, survey, asset) {
     get('reset').textContent = finished ? 'Start a new survey' : 'Return to riverbank'
     get('help').textContent = finished
       ? 'You found all six flags. Keep exploring or reset the survey.'
-      : 'Visit all six flags in any order. Drag to turn. Use the stick or WASD to move. Sprint with Shift or the runner button. Press C or tap the slide button to crouch, or slide while running. Tap Space or the jump button for a hop. Hold for a higher jump. Keep moving uphill to climb automatically. Release to hold on. Jump to pull yourself over short ledges. Open the map with M. Swim by walking into deep water.'
+      : 'Visit all six flags in any order. Click the landscape for mouse look or swipe to turn. Use the stick or WASD to move. Hold Shift or tap the runner to toggle sprint while moving. Press C or tap the slide button to crouch, or slide while running. Tap Space or the jump button for a hop. Hold for a higher jump. Keep moving uphill to climb automatically. Release to hold on. Jump to pull yourself over short ledges. Open the map with M. Swim by walking into deep water.'
     if (showMap) {
       position(playerPin, player)
       choose(Math.max(0, survey.active))
@@ -135,6 +138,14 @@ export async function setupHud(controls, survey, asset) {
     document.activeElement?.blur()
   }
   get('close').onclick = get('resume').onclick = close
+  // Escape may only dispatch pointerlockchange. Ignore a delayed unlock
+  // from opening the map, even if the player has already closed it.
+  document.addEventListener('pointerlockchange', () => {
+    if (document.pointerLockElement) {
+      if (paused) document.exitPointerLock()
+      else pauseOnUnlock = true
+    } else if (pauseOnUnlock) open(false)
+  })
   panel.oncancel = (e) => {
     e.preventDefault()
     close()

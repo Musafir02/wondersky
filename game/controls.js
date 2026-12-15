@@ -70,22 +70,50 @@ export function controls(canvas, obstacles) {
   const jumpButton = byId('jump')
   jumpButton.onpointerdown = jump
   jumpButton.onpointerup = jumpButton.onpointercancel = jumpButton.onpointerleave = release
-  byId('sprint').onclick = () => {
+  const sprintButton = byId('sprint')
+  function toggleSprint() {
     run = !run
-    byId('sprint').classList.toggle('active', run)
+    sprintButton.classList.toggle('active', run)
+    sprintButton.setAttribute('aria-pressed', String(run))
+  }
+  // Secondary touches while steering don't reliably generate a click.
+  sprintButton.onpointerdown = (e) => {
+    if (e.button === 0) toggleSprint()
+  }
+  sprintButton.onclick = (e) => {
+    if (e.detail === 0) toggleSprint() // Keyboard or assistive activation.
+  }
+  function look(right, up) {
+    yaw += right * 0.0043
+    pitch = clamp(pitch + up * 0.0034, -0.84, 0.46)
+  }
+  const lookHint = byId('lookHint')
+  function dragHint() {
+    lookHint.textContent = 'Drag to look'
+  }
+  if (!canvas.requestPointerLock) dragHint()
+  document.addEventListener('pointerlockerror', dragHint)
+  document.addEventListener('pointerlockchange', () => {
+    drag = null
+    lookHint.textContent = document.pointerLockElement === canvas ? 'Esc to pause' : 'Click to look'
+  })
+  canvas.onmousemove = (e) => {
+    if (document.pointerLockElement === canvas) look(e.movementX, -e.movementY)
   }
   canvas.onpointerdown = (e) => {
-    if (drag) return
+    if (drag || document.pointerLockElement || e.button !== 0) return
     drag = e
     canvas.setPointerCapture(e.pointerId)
+    if (e.pointerType === 'mouse') canvas.requestPointerLock?.()?.catch(dragHint)
   }
   canvas.onpointermove = (e) => {
-    if (drag?.pointerId !== e.pointerId) return
-    yaw -= (e.clientX - drag.clientX) * 0.0043
-    pitch = clamp(pitch + (e.clientY - drag.clientY) * 0.0034, -0.84, 0.46)
+    if (document.pointerLockElement || drag?.pointerId !== e.pointerId) return
+    look(e.clientX - drag.clientX, drag.clientY - e.clientY)
     drag = e
   }
-  canvas.onlostpointercapture = () => (drag = null)
+  canvas.onlostpointercapture = (e) => {
+    if (drag?.pointerId === e.pointerId) drag = null
+  }
   window.addEventListener('keydown', (e) => {
     if (byId('panel').open || e.ctrlKey || e.metaKey || e.altKey) return
     if (e.code === 'Space') {
@@ -193,8 +221,8 @@ export function controls(canvas, obstacles) {
     const raw = Math.hypot(side, forward)
     const amount = Math.min(1, raw)
     const fast = run || keys.has('ShiftLeft') || keys.has('ShiftRight')
-    const sprint = fast && !tired && !p.low && !p.sliding && !p.climb && amount > 0.55
-    const scale = raw > 1e-6 ? amount / raw : 0
+    const sprint = fast && !tired && !p.low && !p.sliding && !p.climb && amount > 0.25
+    const scale = raw > 1e-6 ? (sprint ? 1 : amount) / raw : 0
     const cmd = {
       wx: (Math.cos(yaw) * side + Math.sin(yaw) * forward) * scale,
       wz: (Math.sin(yaw) * side - Math.cos(yaw) * forward) * scale,

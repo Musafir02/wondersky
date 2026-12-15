@@ -9,8 +9,8 @@ Open the standalone `Wondersky-Game.html` or extract the play ZIP and open `inde
 | Action | Keyboard and mouse | Touch |
 |---|---|---|
 | Move | W A S D | Left stick |
-| Turn and tilt | Drag or use arrow keys | Drag the landscape |
-| Sprint | Hold Shift | Tap the runner to toggle |
+| Turn and tilt | Click the landscape once, then move the mouse. Esc releases the cursor. Drag or use arrow keys if mouse lock is unavailable. | Swipe the landscape in the direction you want to look |
+| Sprint | Hold Shift | Steer with the left stick and tap the runner to toggle sprint |
 | Hop or jump higher | Tap or hold Space | Tap or hold the up arrow |
 | Slide when running, crouch when slow | C or Ctrl | Sliding figure |
 | Climb a steep hill | Hold a movement key uphill | Push the stick uphill |

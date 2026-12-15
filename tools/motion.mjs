@@ -35,6 +35,20 @@ try {
   })
   await page.goto('http://localhost:3000/')
   await page.waitForSelector('#hud:not([hidden])', { timeout: 60000 })
+  const view = () => page.evaluate(() => {
+    test.game.follow()
+    return { yaw: test.game.yaw, pitch: test.camera.rotation.x }
+  })
+  const initial = await view()
+  await page.mouse.click(400, 300)
+  await page.waitForFunction(() => document.pointerLockElement === document.querySelector('body > canvas'))
+  await page.mouse.move(480, 240, { steps: 4 })
+  const mouse = await view()
+  assert.ok(mouse.yaw > initial.yaw && mouse.pitch > initial.pitch)
+  await page.keyboard.press('m')
+  await page.waitForFunction(() => !document.pointerLockElement && test.hud.paused)
+  await page.keyboard.press('m')
+  await page.evaluate(() => test.game.travel(0))
   async function capture(name, n, keys = [], heading) {
     const state = await page.evaluate(
       ({ n, keys, heading }) => {
@@ -61,6 +75,7 @@ try {
     return state
   }
   await capture('idle', 1)
+  assert.equal(await page.evaluate(() => test.hud.paused), false)
   await page.click('#sound')
   await page.waitForSelector('#sound.on')
   await capture('front', 4, [], Math.PI)
@@ -121,7 +136,30 @@ try {
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
   )
   await capture('mobile', 3)
+  // Keep the joystick pressed while a second finger starts sprinting.
+  const session = await page.context().newCDPSession(page)
+  await session.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 3 })
+  const touch = (type, ...touchPoints) =>
+    session.send('Input.dispatchTouchEvent', { type, touchPoints })
+  const stick = await page.locator('#stick').boundingBox()
+  const runner = await page.locator('#sprint').boundingBox()
+  const forward = { id: 1, x: stick.x + stick.width / 2, y: stick.y + 5 }
+  const run = { id: 2, x: runner.x + runner.width / 2, y: runner.y + runner.height / 2 }
+  await touch('touchStart', forward)
+  await touch('touchStart', forward, run)
+  const running = await capture('touch-sprint', 45)
+  assert.ok(running.gait > 6 && running.stamina < 1)
+  const before = await view()
+  await touch('touchStart', forward, run, { id: 3, x: 190, y: 430 })
+  await touch('touchMove', forward, run, { id: 3, x: 270, y: 370 })
+  const swipe = await view()
+  assert.ok(swipe.yaw > before.yaw && swipe.pitch > before.pitch)
+  await touch('touchEnd')
+  await touch('touchStart', run)
+  await touch('touchEnd')
+  assert.equal(await page.locator('#sprint').getAttribute('aria-pressed'), 'false')
   await page.evaluate(() => {
+    test.game.travel(0)
     document.getElementById('pause').click()
     document.getElementById('outfit').click()
   })
