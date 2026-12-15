@@ -56,11 +56,15 @@
       </button>
       <div id="marker"><span id="distance"></span><i></i></div>
       <div id="toast" role="status"></div>
+      <div id="stamina" hidden>
+        <div><span>Stamina</span><b></b></div>
+        <div class="track"><i></i></div>
+      </div>
       <div id="controls">
         <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</span>
         <span><kbd>X</kbd> Walk</span>
         <span><kbd>Shift</kbd> Sprint</span>
-        <span><kbd>Space</kbd> Jump</span>
+        <span><kbd>Space</kbd> <span id="jumpLabel">Jump</span></span>
         <span class="flight"><kbd>A</kbd><kbd>D</kbd> Steer</span>
         <span class="flight"><kbd>W</kbd> Faster</span>
         <span class="flight"><kbd>S</kbd> Slower</span>
@@ -70,7 +74,7 @@
             <path d="M12 2v7" /></svg
           ><span id="lookHint">Click to look</span></span
         >
-        <span><kbd>C</kbd> Slide</span>
+        <span><kbd>C</kbd> <span id="slideLabel">Slide</span></span>
       </div>
       <div id="stick"><b></b></div>
       <button id="glide" hidden>

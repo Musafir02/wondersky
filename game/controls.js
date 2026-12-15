@@ -4,26 +4,31 @@ import { surfaceAt, constrainGorge, caveWidth, gorgeX, gorgeZ } from './gorge-te
 import { clamp } from '../src/core.js'
 import { waterLevel, launch } from './alpine.js'
 import { trails } from './trails.js'
-import { createMotion, resetBody, stepMotion, startSlide, canGlide, toggleGlider } from './physics.js'
+import { rockSurface } from './climb-contact.js'
+import { dropLedge, createMotion, resetBody, stepMotion, startSlide, canGlide, toggleGlider } from './physics.js'
 
 const byId = (id) => document.getElementById(id)
 export function controls(canvas, obstacles) {
   const player = createMotion()
   const cells = new Map()
   const stepHeight = .24
-  function height(x, z) {
-    let floor = surfaceAt(x, z, player.y, terrainHeight(x, z), player)
+  const triangles = rockSurface(terrainHeight)
+  function support(x, z, terrain, ceiling, margin) {
+    let floor = surfaceAt(x, z, player.y, terrain(x, z), player)
     const cell = cells.get(Math.floor(x / 8) * 512 + Math.floor(z / 8))
     if (!cell) return floor
     for (const o of cell) {
-      if (!o.halfX || o.top <= floor || o.top > player.y + stepHeight) continue
+      if (!o.halfX || o.top <= floor || o.top > ceiling) continue
       const [u, v] = local(o, x, z)
-      if (Math.abs(u) < o.halfX + .12 && Math.abs(v) < o.halfZ + .12) floor = o.top
+      if (Math.abs(u) < o.halfX + margin && Math.abs(v) < o.halfZ + margin) floor = o.top
     }
     return floor
   }
+  const height = (x, z) => support(x, z, terrainHeight, player.y + stepHeight, .12)
+  const footHeight = (x, z) => support(x, z, triangles, player.y + stepHeight, 0)
+  const ledgeHeight = (x, z) => support(x, z, terrainHeight, player.y + 2.1, 0)
   function add(item) {
-    const radius = item.halfX ? Math.hypot(item.halfX, item.halfZ) + .4 : 0
+    const radius = (item.halfX ? Math.hypot(item.halfX, item.halfZ) : item.r) + .4
     for (let i = Math.floor((item.x - radius) / 8); i <= Math.floor((item.x + radius) / 8); i++)
       for (let j = Math.floor((item.z - radius) / 8); j <= Math.floor((item.z + radius) / 8); j++) {
         const key = i * 512 + j
@@ -162,53 +167,52 @@ export function controls(canvas, obstacles) {
   function local(o, x, z) {
     return [(x - o.x) * o.c - (z - o.z) * o.s, (z - o.z) * o.c + (x - o.x) * o.s]
   }
-  function insideBuilding(x, y, z) {
+  function cameraBlocked(x, y, z, radius) {
+    const depth = gorgeZ - z
+    if (player.y < 5 && depth > 0 && Math.abs(player.x - gorgeX) < 7 && player.z > gorgeZ - 22 &&
+        (depth > 21.6 || Math.abs(x - gorgeX) > caveWidth(depth) - .5 || y > 4.6)) return true
     const cell = cells.get(Math.floor(x / 8) * 512 + Math.floor(z / 8))
     return cell?.some(o => {
-      if (!o.halfX || y < o.bottom || y > o.top) return false
+      if (y + radius < o.bottom || y - radius > o.top) return false
+      if (!o.halfX) return (x - o.x) ** 2 + (z - o.z) ** 2 < (o.r + radius) ** 2
       const [u, v] = local(o, x, z)
-      return Math.abs(u) < o.halfX + .25 && Math.abs(v) < o.halfZ + .25
+      return Math.abs(u) < o.halfX + radius && Math.abs(v) < o.halfZ + radius
     })
   }
   function resolve(x, z, y) {
-    const a = Math.floor(x / 8),
-      b = Math.floor(z / 8)
-    for (let i = a - 1; i <= a + 1; i++)
-      for (let j = b - 1; j <= b + 1; j++) {
-        const cell = cells.get(i * 512 + j)
-        if (!cell) continue
-        for (const o of cell) {
-          if (o.top <= y + stepHeight || o.bottom > y + 1.6) continue
-          if (o.halfX) {
-            if (i !== a || j !== b) continue
-            const [u, v] = local(o, x, z)
-            const dx = o.halfX + .23 - Math.abs(u), dz = o.halfZ + .23 - Math.abs(v)
-            if (dx > 0 && dz > 0) {
-              const du = dx < dz ? Math.sign(u || 1) * dx : 0
-              const dv = dx >= dz ? Math.sign(v || 1) * dz : 0
-              x += o.c * du + o.s * dv
-              z += o.c * dv - o.s * du
-            }
-            continue
-          }
-          const distance = Math.hypot(x - o.x, z - o.z)
-          const r = o.r + 0.215
-          if (distance < r && distance > 0.0001) {
-            x = o.x + ((x - o.x) * r) / distance
-            z = o.z + ((z - o.z) * r) / distance
-          }
+    const cell = cells.get(Math.floor(x / 8) * 512 + Math.floor(z / 8))
+    if (cell) for (const o of cell) {
+      if (o.top <= y + stepHeight || o.bottom > y + 1.6) continue
+      if (o.halfX) {
+        const [u, v] = local(o, x, z)
+        const dx = o.halfX + .23 - Math.abs(u), dz = o.halfZ + .23 - Math.abs(v)
+        if (dx > 0 && dz > 0) {
+          const du = dx < dz ? Math.sign(u || 1) * dx : 0
+          const dv = dx >= dz ? Math.sign(v || 1) * dz : 0
+          x += o.c * du + o.s * dv
+          z += o.c * dv - o.s * du
         }
+        continue
       }
+      const distance = Math.hypot(x - o.x, z - o.z)
+      const r = o.r + 0.215
+      if (distance < r && distance > 0.0001) {
+        x = o.x + ((x - o.x) * r) / distance
+        z = o.z + ((z - o.z) * r) / distance
+      }
+    }
     return constrainGorge(clamp(x, -977, 977), clamp(z, -978, 483), player)
   }
-  const env = { height, resolve, waterLevel }
+  const env = { height, ledgeHeight, resolve, waterLevel }
   const key = (code) => Number(keys.has(code))
 
   let climbFraming = 0,
     zoom = 0,
     drop = 0,
     baseFov = 0,
-    cameraHeight
+    cameraHeight,
+    followTime = 0,
+    boom = 1
   const button = document.createElement('button')
   button.className = 'touch'
   button.setAttribute('aria-label', 'Slide or crouch')
@@ -219,11 +223,14 @@ export function controls(canvas, obstacles) {
   byId('hud').append(button)
   function resetMotion() {
     cameraHeight = undefined
+    boom = 1
+    followTime = 0
     zoom = drop = climbFraming = 0
     resetBody(player)
   }
   function crouch() {
     const p = player
+    if (p.climb?.hanging && !byId('panel').open) return dropLedge(p)
     if (p.climb || p.scramble > 0.5 || p.swim || p.air || byId('panel').open) return
     if (p.sliding || p.low) {
       p.sliding = false
@@ -245,7 +252,7 @@ export function controls(canvas, obstacles) {
       crouch()
   })
   function jump() {
-    if (player.swim || player.climb || player.gliding) return
+    if (player.swim || (player.climb && !player.climb.hanging) || player.gliding) return
     player.buffer = 0.16
     spaceHeld = true
     holdTimer = 0.05
@@ -254,6 +261,7 @@ export function controls(canvas, obstacles) {
     spaceHeld = false
   }
   function step(dt) {
+    followTime += dt
     const p = player
     const damp = (v, t, k) => T.MathUtils.damp(v, t, k, dt)
     yaw += (key('ArrowRight') - key('ArrowLeft')) * dt * 1.8
@@ -313,7 +321,7 @@ export function controls(canvas, obstacles) {
     const depth = player.swim ? 1 : clamp((level - player.y) / 0.8, 0, 1)
     const chase = portrait ? 3.78 : 3.08 - 0.27 * player.boost
     const range = T.MathUtils.lerp(T.MathUtils.lerp(chase, 4.12, depth), Math.max(9, 8.35 / camera.aspect), wing)
-    const pivot = cameraHeight ?? player.y + 1.04
+    const pivot = Math.max(level + .33, cameraHeight ?? player.y + 1.04)
     const inWater = player.swim || player.y < level
     const orbit = pitch + Math.min(0, pitch) * 0.5 * depth
     const rise = 0.75 + wing * 1.6 - Math.sin(orbit) * range
@@ -323,35 +331,39 @@ export function controls(canvas, obstacles) {
     // In a narrow view, follow the canopy as it banks to keep both tips in frame.
     const lateral = Math.cos(yaw - player.heading) * player.bank * 0.96
     const offset = T.MathUtils.lerp(portrait ? 0.1 : 0.53, portrait ? lateral : 0, wing)
-    // A submerged body needs less clearance along the camera boom.
-    // Keep the lens above the waves and let the view tilt up at the waterline.
-    const clearance = Math.max(0.2, 0.78 - drop)
-    const padding = inWater ? Math.min(clearance, Math.max(0, pivot - level - 0.36)) : clearance
-    const waterLift = inWater ? Math.max(0, level + 0.36 - pivot - rise) : 0
+    const waterLift = inWater ? Math.max(0, level + .36 - pivot - rise) : 0
+    const bx = x + Math.cos(yaw) * offset, bz = z + Math.sin(yaw) * offset
+    const half = Math.tan(camera.fov * Math.PI / 360)
+    const radius = Math.min(.39, .045 + camera.near * Math.hypot(1, half, half * camera.aspect))
+    const samples = Math.ceil(Math.hypot(bx, bz, rise + waterLift + 1.5) / .08)
     let high = rise + waterLift
-    let fraction = 1
-    for (let i = 3; i <= 20; i++) {
-      const f = i / 20
-      const px = player.x + (x + Math.cos(yaw) * offset) * f
-      const pz = player.z + (z + Math.sin(yaw) * offset) * f
-      if (insideBuilding(px, pivot + high * f, pz)) {
-        fraction = f - .05
+    let limit = 1
+    // Raise the boom over gentle slopes, but retract at a cliff. Check both
+    // edges of the lens against the rendered terrain triangles.
+    const sideX = radius * Math.cos(yaw), sideZ = radius * Math.sin(yaw)
+    for (let i = 1; i <= samples; i++) {
+      const f = i / samples
+      const px = player.x + bx * f, pz = player.z + bz * f
+      const floor = Math.max(level, footHeight(px, pz),
+        footHeight(px - sideX, pz - sideZ), footHeight(px + sideX, pz + sideZ))
+      const required = (floor + radius + .065 - pivot) / f
+      if (required > rise + waterLift + 1.5) {
+        limit = (i - 1) / samples
         break
       }
-      const depth = gorgeZ - pz
-      if (player.y < 5 && depth > 0 && Math.abs(player.x - gorgeX) < 7 && player.z > gorgeZ - 22 &&
-          (depth > 21.6 || Math.abs(px - gorgeX) > caveWidth(depth) - .5 || pivot + high * f > 4.6)) {
-        fraction = f - .05
-        break
-      }
-      const floor = Math.max(0, height(px, pz))
-      high = Math.max(high, (floor + 0.25 - pivot + padding * (1 - f)) / f)
+      high = Math.max(high, required)
     }
-    camera.position.set(
-      player.x + (x + Math.cos(yaw) * offset) * fraction,
-      pivot + high * fraction,
-      player.z + (z + Math.sin(yaw) * offset) * fraction,
-    )
+    // Test the final raised path, including the segment next to the player.
+    for (let i = 1; i <= samples * limit; i++) {
+      const f = i / samples
+      if (cameraBlocked(player.x + bx * f, pivot + high * f, player.z + bz * f, radius)) {
+        limit = (i - 1) / samples
+        break
+      }
+    }
+    boom = Math.min(limit, T.MathUtils.damp(boom, 1, 6, followTime))
+    followTime = 0
+    camera.position.set(player.x + bx * boom, pivot + high * boom, player.z + bz * boom)
     const tilt = (portrait ? .14 : .107) * (1 - climbFraming) * (1 - wing) + Math.atan2(waterLift * 0.5, back)
     camera.rotation.set(tilt - Math.atan2(high, back), -yaw, 0, 'YXZ')
     camera.updateMatrixWorld()
@@ -359,6 +371,7 @@ export function controls(canvas, obstacles) {
   travel(0)
   return {
     player,
+    footHeight,
     step,
     follow,
     travel,

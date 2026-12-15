@@ -59,10 +59,10 @@ async function play() {
   eastScenery(solids)
   const shadeRegions = makeRegions(renderer, solids, compact, contacts)
   const climate = atmosphere(compact)
-  const hiker = await makeHiker(scene, asset('Mixamo.glb'))
+  const game = controls(renderer.domElement, solids)
+  const hiker = await makeHiker(scene, asset('Mixamo.glb'), game.footHeight)
   const castShadow = shadowPass(renderer, scene, hiker.avatar)
   const wing = makeGlider(hiker.avatar, hiker.grip)
-  const game = controls(renderer.domElement, solids)
   const route = survey(scene)
   const hud = await setupHud(game, route, asset, climate)
   const audio = soundscape()
@@ -133,7 +133,11 @@ async function play() {
       lastSun.copy(uniforms.sun.value)
       previous.copy(camera.position)
     }
+    // At a wall the lens can be pulled inside the torso. Keep casting
+    // shadows, but omit the body from that close-up camera pass.
+    hiker.avatar.visible = Math.hypot(camera.position.x - player.x, camera.position.z - player.z) > .44
     renderer.render(scene, camera)
+    hiker.avatar.visible = true
     frames++
     hud.recordFrame(frames)
   }
