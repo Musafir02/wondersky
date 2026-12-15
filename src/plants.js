@@ -1,3 +1,4 @@
+import { conifers } from './conifers.js'
 import * as T from 'three'
 import { scene, camera, shader, groundLighting, height, forest, uniforms } from './world.js'
 import { mulberry32 } from './core.js'
@@ -7,7 +8,7 @@ import { clearGorge } from '../game/gorge-terrain.js'
 import { clearRegion } from '../game/regions.js'
 import { surfaceLevel } from '../game/terrain.js'
 
-function foliageMaterial(game, close) {
+function foliageMaterial(game) {
   return shader(
     `
     attribute vec4 root;
@@ -29,19 +30,9 @@ function foliageMaterial(game, close) {
       float gust=sin(clockTime*1.65-dot(base,vec2(.46,.23)))+.46*sin(clockTime*2.3+seed*6.28);
       float sway=gust*uv.y*uv.y*h*.005;
       cutoff=mix(.40,.16,smoothstep(12.,210.,dist));
-      #ifdef GAME
-        if(mirrorPass<.5){
-          width*=smoothstep(2.9,4.6,dist);
-          cutoff+=1.-smoothstep(2.9,4.6,dist);
-        }
-      #endif
-      #ifdef CLOSE
-        float detail=1.-smoothstep(9.,20.,dist);
-        side=mat2(.38,.925,-.925,.38)*side;
-        width*=detail*(.83+.15*sin(uv.y*8.+seed*20.));
-        index=mod(index+3.,8.);
-        cutoff+=.65*(1.-detail);
-      #endif
+      float distant=max(mirrorPass,smoothstep(35.+seed*6.,53.+seed*5.,dist));
+      width*=distant;
+      cutoff+=.52*(1.-distant);
       st=vec2((clamp(uv.x,.006,.994)+mod(index,4.))*.25,(clamp(uv.y,.008,.992)+1.-floor(index/4.))*.5);
       vec2 q=base+side*position.x*h*width+vec2(sway,sway*.38);
       q+=vec2(-side.y,side.x)*h*.018*uv.y;
@@ -72,21 +63,16 @@ function foliageMaterial(game, close) {
       vec3 c=tex.rgb*light/min(1.,tex.a+.19);
       gl_FragColor=vec4(c+haze,1.);
     }`,
-    { defines: { ...(game ? { GAME: 1 } : {}), ...(close ? { CLOSE: 1 } : {}) } },
+    { defines: game ? { GAME: 1 } : {} },
   )
 }
 
 function crowns(data, material, bounds) {
-  const geometry = new T.InstancedBufferGeometry().copy(new T.PlaneGeometry(1, 1, 1, bounds ? 1 : 3))
+  const geometry = new T.InstancedBufferGeometry().copy(new T.PlaneGeometry(1, 1))
   geometry.setAttribute('root', new T.InstancedBufferAttribute(data, 4))
   geometry.instanceCount = data.length / 4
   const mesh = new T.Mesh(geometry, material)
-  if (bounds) {
-    geometry.boundingSphere = bounds.getBoundingSphere(new T.Sphere())
-  } else {
-    mesh.frustumCulled = false
-    mesh.layers.set(1)
-  }
+  geometry.boundingSphere = bounds.getBoundingSphere(new T.Sphere())
   mesh.renderOrder = 1
   scene.add(mesh)
   return geometry
@@ -97,17 +83,26 @@ function woodMaterial(game) {
     `
     varying vec3 p,n;
     varying vec2 st;
+    uniform vec3 hikerFocus;
+    varying float visibility;
     void main(){
       p=(instanceMatrix*vec4(position,1.)).xyz;
       mat3 basis=mat3(instanceMatrix);
-      n=normalize(basis*normal);
+      n=normalize(basis*(normal/vec3(dot(basis[0],basis[0]),dot(basis[1],basis[1]),dot(basis[2],basis[2]))));
       float lengthY=length(basis[1]);
       float radius=length(basis[0]);
-      st=uv*vec2(max(1.,radius*7.),lengthY*1.1);
+      st=uv*vec2(max(1.,floor(radius*6.+.5)),lengthY*.67);
+      visibility=1.;
       #ifdef GAME
-        if(basis[1].y>2. && distance(cameraPosition.xz,instanceMatrix[3].xz)<3.2 && mirrorPass<.5){
-          gl_Position=vec4(2.,2.,2.,1.);
-          return;
+        if(basis[1].y>1. && mirrorPass<.5){
+          vec2 ray=hikerFocus.xz-cameraPosition.xz;
+          vec3 root=instanceMatrix[3].xyz;
+          vec2 delta=root.xz-cameraPosition.xz;
+          float t=dot(delta,ray)/max(.01,dot(ray,ray));
+          float y=mix(cameraPosition.y,hikerFocus.y,t);
+          if(t>-.1 && t<1. && y>root.y-.5 && y<root.y+lengthY+.5){
+            visibility=smoothstep(.08,.42,length(delta-t*ray)-radius);
+          }
         }
       #endif
       gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
@@ -115,15 +110,25 @@ function woodMaterial(game) {
     `
     varying vec3 p,n;
     varying vec2 st;
+    uniform sampler2D barkNormal;
+    varying float visibility;
     void main(){
+      if(visibility<.05) discard;
       float direct=land(p.xz).r;
       #ifdef GAME
         direct*=sunshine(p)*(1.-shade(p));
       #endif
-      vec3 c=texture2D(barkMap,st).rgb*daylight(normalize(n),direct)*vec3(.83,.71,.58);
-      gl_FragColor=vec4(air(c,p),1.);
+      vec3 normal=normalize(n);
+      vec3 tangent=normalize(cross(vec3(0.,1.,0.),normal)+.0001);
+      vec2 groove=texture2D(barkNormal,st).rg*2.-1.;
+      normal=normalize(normal+tangent*groove.x+cross(normal,tangent)*groove.y);
+      vec3 bark=texture2D(barkMap,st).rgb;
+      float moss=smoothstep(.49,.72,texture2D(cragMap,p.xz*.75+p.y*.23).r)*(1.-smoothstep(.3,1.8,st.y));
+      vec3 light=daylight(normal,direct)+vec3(.13,.12,.10)*skyState.x*(1.-direct);
+      vec3 c=bark*light*mix(vec3(1.06,.96,.87),vec3(.54,.83,.38),moss);
+      gl_FragColor=vec4(air(c,p),visibility);
     }`,
-    { defines: game ? { GAME: 1 } : {} },
+    { defines: game ? { GAME: 1 } : {}, alphaToCoverage: true },
   )
 }
 
@@ -219,14 +224,30 @@ export function plants(game = false) {
   }
   const roots = new Float32Array(trees)
   const updateUnderstory = understory(game, canopyAt, stamp)
-  const foliage = foliageMaterial(game, false)
+  const foliage = foliageMaterial(game)
   for (const grove of groves.values()) crowns(new Float32Array(grove.roots), foliage, grove.bounds)
-  const close = crowns(new Float32Array(1024 * 4), foliageMaterial(game, true))
-  const outline = close.getAttribute('root')
-  outline.setUsage(T.DynamicDrawUsage)
+  let maxPerCell = 0
+  for (const group of cells.values()) maxPerCell = Math.max(maxPerCell, group.trees.length)
+  const radiusCells = 9
+  const branches = conifers(game, Math.min(trees.length / 4, maxPerCell * (2 * radiusCells + 1) ** 2))
   const wood = woodMaterial(game)
-  const stems = new T.InstancedMesh(new T.CylinderGeometry(.32, 1, 1, 8), wood, 2048)
+  const trunk = new T.CylinderGeometry(.029, 1, 1, 12, 12, true)
+  const pos = trunk.attributes.position
+  for (let i = 0; i < pos.count; i++) {
+    const v = pos.getY(i) + .5
+    const angle = Math.atan2(pos.getX(i), pos.getZ(i))
+    const taper = 1 + (.67 + .24 * Math.cos(angle * 5)) * Math.exp(-v * 21)
+    pos.setXYZ(i, pos.getX(i) * taper + 1.7 * v * v, v - .033, pos.getZ(i) * taper)
+  }
+  trunk.computeVertexNormals()
+  const stems = new T.InstancedMesh(trunk, wood, 4096)
   const logs = new T.InstancedMesh(new T.CylinderGeometry(.66, 1, 1, 7), wood, 256)
+  const shadows = new T.InstancedMesh(trunk, new T.MeshDepthMaterial({ side: T.DoubleSide }), stems.instanceMatrix.count)
+  shadows.instanceMatrix = stems.instanceMatrix
+  shadows.layers.set(4)
+  shadows.frustumCulled = false
+  if (game) scene.add(shadows)
+  const scale = new T.Vector3()
   for (const mesh of [stems, logs]) {
     mesh.frustumCulled = false
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
@@ -236,14 +257,15 @@ export function plants(game = false) {
   let lastX, lastZ
   return function update() {
     const u = Math.floor(camera.position.x / 8), v = Math.floor(camera.position.z / 8)
-    if (lastX === u && lastZ === v) return
+    if (lastX === u && lastZ === v) return branches.update(false)
     lastX = u
     lastZ = v
     scatter(u, v)
     updateUnderstory(u, v)
-    stems.count = logs.count = close.instanceCount = 0
-    for (let i = u - 6; i <= u + 6; i++) {
-      for (let j = v - 6; j <= v + 6; j++) {
+    branches.reset()
+    stems.count = logs.count = 0
+    for (let i = u - radiusCells; i <= u + radiusCells; i++) {
+      for (let j = v - radiusCells; j <= v + radiusCells; j++) {
         const group = cells.get(i * 512 + j)
         if (!group) continue
         for (const log of group.logs) {
@@ -252,18 +274,20 @@ export function plants(game = false) {
         for (const index of group.trees) {
           const x = roots[index], z = roots[index + 1], h = roots[index + 2]
           const dx = x - (u + .5) * 8, dz = z - (v + .5) * 8
-          if (dx * dx + dz * dz < 26 ** 2 && close.instanceCount < outline.count) {
-            outline.setXYZW(close.instanceCount++, x, z, h, roots[index + 3])
-          }
-          if (h < 4 || stems.count >= stems.instanceMatrix.count) continue
-          const radius = h * .012
-          const y = Math.floor(roots[index + 3]) / 64
-          transform.makeScale(radius, .65 * h, radius).setPosition(x, y + h * .30, z)
+          if (dx * dx + dz * dz >= 70 ** 2) continue
+          const packed = roots[index + 3]
+          branches.add(x, z, h, packed)
+          if (stems.count >= stems.instanceMatrix.count) continue
+          const radius = h * .0135
+          const y = Math.floor(packed) / 64
+          transform.makeRotationY(-(packed - Math.floor(packed)) * 83)
+          transform.scale(scale.set(radius, h, radius)).setPosition(x, y, z)
           stems.setMatrixAt(stems.count++, transform)
         }
       }
     }
-    outline.needsUpdate = true
+    branches.update(true)
+    shadows.count = stems.count
     stems.instanceMatrix.needsUpdate = logs.instanceMatrix.needsUpdate = true
   }
 }
@@ -300,7 +324,11 @@ export function rocks(colliders, contacts) {
     void main(){
       if(mirrorPass>.5 && p.y<0.) discard;
       vec2 uv=p.xz+vec2(.43,.67)*p.y;
-      vec3 tex=mix(texture2D(rockMap,uv*.52).rgb,texture2D(rockMap,vec2(p.x+p.z,p.y)*.63).rgb,.63);
+      vec3 normal=normalize(n);
+      vec3 weights=pow(abs(normal),vec3(4.));
+      weights/=dot(weights,vec3(1.));
+      vec3 tex=stoneColor(p*.43,weights);
+      normal=perturb(normal,stoneSlope(p*.43,weights)*1.12);
       float grain=texture2D(cragMap,uv*.39).r;
       float detail=(1.-smoothstep(6.,32.,distance(p,cameraPosition)))*(1.-mirrorPass);
       float wet=1.-smoothstep(.04,.42,p.y);
@@ -311,7 +339,7 @@ export function rocks(colliders, contacts) {
       #ifdef GAME
         direct*=sunshine(p)*(1.-shade(p));
       #endif
-      vec3 c=shadeGround(base,p,normalize(n),relief,roughness,direct,detail);
+      vec3 c=shadeGround(base,p,normal,relief,roughness,direct,detail);
       c*=mix(.37,1.,ao)*mix(.54,1.,smoothstep(.04,.39,p.y));
       gl_FragColor=vec4(air(c,p),1.);
     }`,
@@ -350,6 +378,7 @@ export function rocks(colliders, contacts) {
     for (const matrices of bins.values()) {
       const mesh = new T.InstancedMesh(geom, mat, matrices.length)
       matrices.forEach((m, i) => mesh.setMatrixAt(i, m))
+      mesh.layers.enable(3)
       mesh.computeBoundingSphere()
       scene.add(mesh)
     }
