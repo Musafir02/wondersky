@@ -22,6 +22,9 @@ async function play() {
   const renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
   document.body.appendChild(renderer.domElement)
   const compact = matchMedia('(pointer:coarse)').matches
+  const resolution = compact
+    ? { floor: .62, lowerAt: 26, raiseAt: 53, step: .13 }
+    : { floor: .90, lowerAt: 20, raiseAt: 30, step: .05 }
   let quality = 1,
     elapsed = 0,
     samples = 0
@@ -81,8 +84,9 @@ async function play() {
       samples++
       if (elapsed > 2) {
         const fps = samples / elapsed
-        const next =
-          fps < 26 ? Math.max(0.62, quality - 0.13) : fps > 53 ? Math.min(1, quality + 0.06) : quality
+        let next = quality
+        if (fps < resolution.lowerAt) next = Math.max(resolution.floor, quality - resolution.step)
+        if (fps > resolution.raiseAt) next = Math.min(1, quality + .06)
         if (next !== quality) {
           quality = next
           resize()

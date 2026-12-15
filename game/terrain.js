@@ -3,7 +3,7 @@ import { gorgeX, gorgeZ, lip, streamCenter } from './gorge-terrain.js'
 import { waterLevel } from './alpine.js'
 
 // Sample the actual water planes, including the raised stream above the falls.
-function surfaceLevel(x, z) {
+export function surfaceLevel(x, z) {
   const localZ = z - gorgeZ
   if (localZ >= -47 && localZ <= -1 && Math.abs(x - gorgeX - streamCenter(localZ)) <= 15) return lip
   return waterLevel(x, z)
