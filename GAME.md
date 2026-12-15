@@ -23,11 +23,11 @@ Open the standalone `Wondersky-Game.html` or extract the play ZIP and open `inde
 
 On level ground, sprint reaches 7 m/s in about a third of a second. Allow about 1.76 m to stop from full speed. Tap jump for a 0.68 m hop. Hold it for about 1.19 m from standing or 1.50 m while sprinting. Your approach speed carries into a jump, with limited midair steering. Landing costs some speed.
 
-Sprint for up to 5.5 seconds of continuous running. Watch the stamina bar and ease off to recharge. Start a slide on a downhill stretch and press jump to carry speed into the air. Press jump up to 160 ms before landing to queue another jump. You also have about 85 ms to jump after leaving a ledge. A slide carries momentum downhill. On steep slopes the character uses both hands to climb. Release movement to hold your position, or keep moving to walk over the crest. For a mantle, find a steep rise of about 1–2 metres with a flat top on the terrain. Large decorative boulders use separate collision geometry.
+Sprint for as long as you like. Start a slide on a downhill stretch and press jump to carry speed into the air. Press jump up to 160 ms before landing to queue another jump. You also have about 85 ms to jump after leaving a ledge. A slide carries momentum downhill. On steep slopes the character uses both hands to climb. Release movement to hold your position, or keep moving to walk over the crest. For a mantle, find a steep rise of about 1–2 metres with a flat top on the terrain. Large decorative boulders use separate collision geometry.
 
 The game starts with a cel-shaded runner. The pause menu switches between the runner and original hiker. **Use my character · GLB** opens a local file picker. Select a self-contained, uncompressed Y-up humanoid GLB under 48 MB with standard Mixamo joint names, including hands and feet. The game retargets the movement to its skeleton for this session. Your file stays on your device. Bone orientation, model proportions and extra clothing rigs vary, so some models can clip. This importer accepts 3D models only.
 
-Use **Track flag** for directions or **Go to trailhead** to start a short hike near a flag. The map marks your position in orange. The compass diamond points toward the selected flag even when it is behind you. Distances measure horizontal separation. Sprint for a faster climb. When stamina runs out, you keep climbing at the regular pace.
+Use **Track flag** for directions or **Go to trailhead** to start a short hike near a flag. The map marks your position in orange. The compass diamond points toward the selected flag even when it is behind you. Distances measure horizontal separation. Sprint for a faster climb.
 
 The game saves surveyed flags and your selected destination in browser storage if available. Each load starts at the riverbank. Clearing site data removes progress. Saving in local files depends on your browser. The pause menu lets you return to the riverbank or start a new survey after discovering all six flags.
 
@@ -46,7 +46,7 @@ Run `npm test` for the physics checks, including 400 seeded runs on the actual t
 
 To test the routes with the dev server running, run `node tools/routes.mjs`. This drives the character to each goal, verifies the saved result, checks jumping and swimming, and captures six trailheads under `checks/game/`. Set `CHROMIUM` to your Chromium executable if it is outside `/usr/bin/chromium`.
 
-Run `node tools/motion.mjs` against the dev server for the two outfits, tap and hold jumps, slide-jump, stamina and a terrain mantle. Run `node tools/character.mjs` for eleven pose and detail captures in `checks/character/`. Run `node tools/model-test.mjs` for a generated GLB joint test. After building the offline game, run `node tools/offline-test.mjs` for touch and save checks in Chromium with external requests disabled.
+Run `node tools/motion.mjs` against the dev server for the two outfits, tap and hold jumps, slide-jump, sustained sprinting and a terrain mantle. Run `node tools/character.mjs` for eleven pose and detail captures in `checks/character/`. Run `node tools/model-test.mjs` for a generated GLB joint test. After building the offline game, run `node tools/offline-test.mjs` for touch and save checks in Chromium with external requests disabled.
 
 ## Inside the game
 

@@ -36,7 +36,6 @@ export function resetBody(p) {
     launch: null,
     hang: 0,
     land: 0,
-    stamina: 1,
     boost: 0,
     impact: 0,
     slide: 0,

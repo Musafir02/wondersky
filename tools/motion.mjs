@@ -111,11 +111,28 @@ try {
     game.travel(1)
     key('ShiftLeft')
     key('KeyW')
+    let slowestSprint = Infinity
+    for (let i = 0; i < 15 * 60; i++) {
+      game.step(1 / 60)
+      if (i >= 60) slowestSprint = Math.min(slowestSprint, p.gait)
+    }
+    game.travel(0)
+    key('KeyD')
     for (let i = 0; i < 360; i++) game.step(1 / 60)
-    const drained = p.stamina
     game.clear()
-    for (let i = 0; i < 360; i++) game.step(1 / 60)
-    const recovered = p.stamina
+    for (let i = 0; i < 120; i++) game.step(1 / 60)
+    function swimView(direction) {
+      key(direction)
+      // At one radian per second the full pitch sweep takes 1.3 seconds.
+      for (let i = 0; i < 90; i++) game.step(1 / 60)
+      game.clear()
+      game.follow()
+      return test.camera.rotation.x
+    }
+    const up = swimView('ArrowUp')
+    const eye = test.camera.position.y
+    const down = swimView('ArrowDown')
+    const swimming = p.swim
     game.travel(4)
     key('ArrowRight')
     game.step(0.94 / 1.8)
@@ -126,11 +143,12 @@ try {
     for (let i = 0; i < 15; i++) game.step(1 / 60)
     const mantle = p.hang
     game.travel(0)
-    return { drained, recovered, mantle, tap, held }
+    return { slowestSprint, swimming, up, down, eye, mantle, tap, held }
   })
   console.log(motion)
   assert.ok(motion.tap > 0.63 && motion.tap < 0.72 && motion.held > 1.15)
-  assert.ok(motion.drained < 0.1 && motion.recovered > 0.99 && motion.mantle > 0.94)
+  assert.ok(motion.slowestSprint > 6 && motion.mantle > 0.94)
+  assert.ok(motion.swimming && motion.up > 0.2 && motion.down < -1 && motion.eye > 0.3)
   await page.setViewportSize({ width: 393, height: 852 })
   await page.evaluate(
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
@@ -148,7 +166,7 @@ try {
   await touch('touchStart', forward)
   await touch('touchStart', forward, run)
   const running = await capture('touch-sprint', 45)
-  assert.ok(running.gait > 6 && running.stamina < 1)
+  assert.ok(running.gait > 6 && running.boost > 0.9)
   const before = await view()
   await touch('touchStart', forward, run, { id: 3, x: 190, y: 430 })
   await touch('touchMove', forward, run, { id: 3, x: 270, y: 370 })

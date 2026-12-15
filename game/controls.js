@@ -150,19 +150,11 @@ export function controls(canvas, obstacles) {
   const env = { height, resolve }
   const key = (code) => Number(keys.has(code))
 
-  let energy = 1,
-    rest = 0,
-    tired = false
   let climbFraming = 0,
     zoom = 0,
     drop = 0,
     baseFov = 0,
     cameraHeight
-  const bar = document.createElement('div')
-  bar.style.cssText =
-    'position:absolute;left:50%;bottom:calc(var(--bottom) + 43px);width:min(26vw,180px);height:5px;background:#10202790;border-radius:6px;overflow:hidden;transform:translateX(-50%);opacity:0;transition:opacity .2s'
-  bar.id = 'energy'
-  bar.innerHTML = '<div style="height:100%;transform-origin:left"></div>'
   const button = document.createElement('button')
   button.className = 'touch'
   button.setAttribute('aria-label', 'Slide or crouch')
@@ -170,14 +162,12 @@ export function controls(canvas, obstacles) {
   button.innerHTML =
     '<svg viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><path d="m7 9 5 8 4-5 5 5M2 16l5-7 7 1M2 21h19"/></svg>'
   button.style.cssText = 'bottom:calc(var(--bottom) + 99px);height:48px;width:48px'
-  byId('hud').append(bar, button)
+  byId('hud').append(button)
   const help = byId('controls')
   help.insertAdjacentHTML('beforeend', '<span><kbd>C</kbd> Slide</span>')
   function resetMotion() {
     cameraHeight = undefined
-    energy = 1
-    rest = zoom = drop = climbFraming = 0
-    tired = false
+    zoom = drop = climbFraming = 0
     resetBody(player)
   }
   function crouch() {
@@ -221,7 +211,7 @@ export function controls(canvas, obstacles) {
     const raw = Math.hypot(side, forward)
     const amount = Math.min(1, raw)
     const fast = run || keys.has('ShiftLeft') || keys.has('ShiftRight')
-    const sprint = fast && !tired && !p.low && !p.sliding && !p.climb && amount > 0.25
+    const sprint = fast && !p.low && !p.sliding && !p.climb && amount > 0.25
     const scale = raw > 1e-6 ? (sprint ? 1 : amount) / raw : 0
     const cmd = {
       wx: (Math.cos(yaw) * side + Math.sin(yaw) * forward) * scale,
@@ -231,18 +221,10 @@ export function controls(canvas, obstacles) {
     }
     holdTimer = Math.max(0, holdTimer - dt)
     stepMotion(p, cmd, env, dt)
-    if (sprint && (p.gait > 2.6 || (p.scramble > 0.5 && p.surfaceSpeed > 0.5)) && !p.air) {
-      energy = Math.max(0, energy - dt / 5.5)
-      rest = 1
-      if (!energy) tired = true
-    } else if (rest > 0) rest -= dt
-    else energy = Math.min(1, energy + dt / 3.8)
-    if (energy > 0.4) tired = false
     p.boost = damp(p.boost, sprint && p.speed > 4 ? 1 : 0, 7)
     p.slide = damp(p.slide, p.sliding ? 1 : 0, 19)
     p.duck = damp(p.duck, p.low ? 1 : 0, 15)
     p.impact = p.land
-    p.stamina = energy
     drop = 0.42 * p.slide + 0.25 * p.duck + 0.07 * p.land
     const desired = p.swim ? Math.max(0.33, p.y + 0.65) : Math.max(0.33, p.y + 1.04 - drop)
     cameraHeight = cameraHeight === undefined ? desired : damp(cameraHeight, desired, p.air ? 7 : 15)
@@ -251,9 +233,6 @@ export function controls(canvas, obstacles) {
     zoom = 6 * p.boost + 4 * p.slide
   }
   function motionCamera() {
-    bar.style.opacity = energy < 0.999 ? '1' : '0'
-    bar.firstChild.style.transform = 'scaleX(' + energy + ')'
-    bar.firstChild.style.background = tired ? '#ff9968' : '#ffe3a0'
     button.classList.toggle('active', player.low || player.sliding)
     baseFov = (camera.aspect < 0.95 ? 63 : 54) + zoom
     if (Math.abs(camera.fov - baseFov) > 0.025) {
@@ -266,26 +245,35 @@ export function controls(canvas, obstacles) {
     const portrait = innerWidth / innerHeight < 0.95
     const range = portrait ? 4.05 : 4.12
     const pivot = cameraHeight ?? player.y + 1.04
-    const rise = 0.75 - Math.sin(pitch) * range
-    const back = range * Math.cos(pitch)
+    const inWater = player.swim || player.y < 0
+    const depth = player.swim ? 1 : clamp(-player.y / 0.8, 0, 1)
+    const orbit = pitch + Math.min(0, pitch) * 0.5 * depth
+    const rise = 0.75 - Math.sin(orbit) * range
+    const back = range * Math.cos(orbit)
     const x = -Math.sin(yaw) * back,
       z = Math.cos(yaw) * back
     const offset = portrait ? 0.1 : 0.53
-    let high = rise
+    // A submerged body needs less clearance along the camera boom.
+    // Keep the lens above the waves and let the view tilt up at the waterline.
+    const clearance = Math.max(0.2, 0.78 - drop)
+    const padding = inWater ? Math.min(clearance, Math.max(0, pivot - 0.36)) : clearance
+    const waterLift = inWater ? Math.max(0, 0.36 - pivot - rise) : 0
+    let high = rise + waterLift
     for (let i = 3; i <= 20; i++) {
       const f = i / 20
       const floor = Math.max(
         0,
         height(player.x + (x + Math.cos(yaw) * offset) * f, player.z + (z + Math.sin(yaw) * offset) * f),
       )
-      high = Math.max(high, (floor + 0.25 - pivot + Math.max(0.2, 0.78 - drop) * (1 - f)) / f)
+      high = Math.max(high, (floor + 0.25 - pivot + padding * (1 - f)) / f)
     }
     camera.position.set(
       player.x + x + Math.cos(yaw) * offset,
       pivot + high,
       player.z + z + Math.sin(yaw) * offset,
     )
-    camera.rotation.set(0.155 * (1 - climbFraming) - Math.atan2(high, back), -yaw, 0, 'YXZ')
+    const tilt = 0.155 * (1 - climbFraming) + Math.atan2(waterLift * 0.5, back)
+    camera.rotation.set(tilt - Math.atan2(high, back), -yaw, 0, 'YXZ')
     camera.updateMatrixWorld()
   }
   travel(0)

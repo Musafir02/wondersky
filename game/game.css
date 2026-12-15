@@ -617,11 +617,6 @@ dialog .primary:hover {
   font-size: 14px;
   margin: 10px 0;
 }
-@media (pointer: coarse), (max-width: 820px) {
-  #energy {
-    bottom: calc(var(--bottom) - 4px) !important;
-  }
-}
 @media (max-width: 1100px) {
   #controls .look {
     display: none;
