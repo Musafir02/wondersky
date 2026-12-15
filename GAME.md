@@ -30,6 +30,8 @@ Open the standalone `Wondersky-Game.html` or extract the play ZIP and open `inde
 | Slide when running, crouch when slow | C or Ctrl | Sliding figure |
 | Climb a steep hill | Hold a movement key uphill | Push the stick uphill |
 | Climb a short ledge | Move toward it and press Space | Move toward it and tap jump |
+| Grab a higher ledge | Jump toward a flat lip and keep moving toward it | Jump and hold the stick toward the lip |
+| Pull up or drop while hanging | Space to pull up, C or Ctrl to drop | Tap Pull up or Drop |
 | Launch or fold the paraglider | G | Glide or Fold |
 | Steer in flight | A / D to bank, W / S to speed up or slow down | Left stick |
 | Set time and weather | Esc, then Time and Weather | Pause, then Time and Weather |
@@ -39,6 +41,8 @@ Open the standalone `Wondersky-Game.html` or extract the play ZIP and open `inde
 | Wind, waves, footsteps and storms | V | Speaker icon |
 | Show or hide the FPS counter | F | Pause and select Show FPS |
 | Pause or resume | Esc | Pause or close button |
+
+**Climbing stamina.** Sprinting up a rock face uses stamina faster. Stop to recover, or descend. At zero stamina the climber rests until the meter reaches 30%. Hanging from a ledge drains grip continuously, so pull up before the meter runs out.
 
 Try the waist-high grass beside the riverbank fence or around the pines in Elk Meadow. Walk through it to part the stems, then sprint and slide to leave a wider track. Grass and flowers spring back after you pass. Low branches flex on contact and tree trunks block movement.
 

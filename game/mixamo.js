@@ -84,11 +84,18 @@ export function motionController(root, clips) {
     action.paused = true
     actions.set(clip.name, action)
   }
-  let active, elapsed = 0, stride = 0, walkTime = 0, flight = 0, launch = ''
+  let active, elapsed = 0, stride = 0, flight = 0, launch = ''
   let wallTime = 0
-  let lastSwim = false, lastAir = false, lastY, lastX, lastZ, lastSpeed = 0
+  let lastSwim = false, lastAir = false, lastY, lastX, lastZ
   let landing = 0, shore = 0, turn = 0, cooldown = 0
   const weights = new Map()
+  // Align left-foot support across the three takes. The walk's loop begins
+  // at toe-off, while both runs start with the left leg in swing.
+  function gaitTime(name) {
+    if (name === 'Start Walking') return 34 / 30 + ((stride + .32) % 1) * 1.4
+    if (name === 'Running') return (stride % 1) * .7
+    if (name === 'Fast Run') return (stride % 1) * (16 / 30)
+  }
   function sample(name, time, dt, immediate, bank = 0) {
     const next = actions.get(name)
     const flying = name === 'Paragliding'
@@ -109,6 +116,11 @@ export function motionController(root, clips) {
     let sum = 0
     for (const [action, weight] of weights) {
       if (action === next || (flying && glideClips.has(action.getClip().name))) continue
+      // Continue the outgoing stride throughout the crossfade.
+      const outgoing = action.getClip()
+      const phase = gaitTime(outgoing.name)
+      if (phase !== undefined) action.time = phase
+      if (outgoing.name === 'Idle') action.time = (action.time + dt) % outgoing.duration
       const w = weight * (1 - fade)
       if (w < .001) {
         action.stop()
@@ -139,7 +151,7 @@ export function motionController(root, clips) {
     const { x, y, z, speed, swim, air, vy, gliding, lift, sliding, low, climb, scramble } = p
     const reset = lastX === undefined || Math.hypot(x - lastX, y - lastY, z - lastZ) > 3
     if (reset) {
-      walkTime = stride = flight = landing = shore = turn = cooldown = lastSpeed = 0
+      stride = flight = landing = shore = turn = cooldown = 0
       lastAir = lastSwim = false
     }
     const play = (name, time) => sample(name, time, dt, reset)
@@ -151,7 +163,6 @@ export function motionController(root, clips) {
     if (lastAir && !air && !swim && p.land > .81) landing = .76
     if (swim && lastSwim && speed > .4 && ahead > -.82 && !shore) shore = .48
     if (!swim || ahead < -1.1 || speed < .2) shore = 0
-    if (lastSpeed < .16 && speed >= .16) walkTime = .56
     if (p.turn > .24 && speed > 3.2 && !cooldown) {
       turn = .45
       cooldown = .75
@@ -190,18 +201,15 @@ export function motionController(root, clips) {
       const sneak = speed < 1.25
       stride += dt * speed / (sneak ? 2.36 : 1.47)
       play(sneak ? 'Sneak Walk' : 'Crouched Walking', (stride % 1) * (sneak ? .9 : 31 / 30))
-    } else if (speed < .16) play('Idle')
-    else if (turn) play('Running Right Turn', (.45 - turn) * 1.64)
-    else if (speed < 2.15) {
-      stride += dt * speed / 1.36
-      if (root.userData.motion !== 'Start Walking' && lastSpeed >= .16) walkTime = 34 / 30
-      walkTime += dt * (walkTime < 34 / 30 ? 1.55 : speed * 1.4 / 1.36)
-      if (walkTime >= 76 / 30) walkTime -= 1.4
-      play('Start Walking', walkTime)
-    } else {
-      const fast = speed > 5.65
-      stride += dt * speed / (fast ? 3.02 : 3.32)
-      play(fast ? 'Fast Run' : 'Running', (stride % 1) * (fast ? 16 / 30 : .7))
+    } else if (speed < (root.userData.motion === 'Idle' ? .21 : .12)) play('Idle')
+    else if (turn && speed > 2.1) play('Running Right Turn', (.45 - turn) * 1.64)
+    else {
+      const previous = root.userData.motion
+      const walk = speed < (previous === 'Start Walking' ? 2.35 : 1.95)
+      const fast = speed > (previous === 'Fast Run' ? 5.42 : 5.85)
+      const name = walk ? 'Start Walking' : fast ? 'Fast Run' : 'Running'
+      stride += dt * speed / (walk ? 1.36 : fast ? 3.02 : 3.32)
+      play(name, gaitTime(name))
     }
     if (root.userData.motion !== 'Climbing Up Wall' && root.userData.motion !== 'Climbing Down Wall') {
       root.userData.wallPhase = undefined
@@ -212,7 +220,6 @@ export function motionController(root, clips) {
     if (shore) shore = Math.max(.001, shore - dt)
     lastAir = air
     lastSwim = swim
-    lastSpeed = speed
     lastX = x
     lastY = y
     lastZ = z
@@ -260,7 +267,8 @@ export async function loadMixamo(url, uniforms) {
     root.position.y = p.swim || p.air ? 0 : water * Math.max(0, level - .18 - p.y)
     const down = root.userData.motion === 'Climbing Down Wall'
     const wall = down || root.userData.motion === 'Climbing Up Wall'
-    const target = wall ? Math.PI / 2 - Math.atan(Math.abs(grade)) : 0
+    const push = p.grounded && !p.sliding && !p.low ? clamp(p.pull * .004, -.065, .095) : 0
+    const target = wall ? Math.PI / 2 - Math.atan(Math.abs(grade)) : push
     root.rotation.x = damp(root.rotation.x, down ? target : -target, 16, dt)
     root.rotation.y = damp(root.rotation.y, down ? 0 : Math.PI, 16, dt)
     const nearFalls = Math.abs(p.x - gorgeX) < 13 && p.y < 5

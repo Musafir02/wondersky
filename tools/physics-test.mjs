@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { createMotion, resetBody, startSlide, stepMotion, toggleGlider } from '../game/physics.js'
+import { createMotion, dropLedge, resetBody, startSlide, stepMotion, toggleGlider } from '../game/physics.js'
 import { sculptGorge } from '../game/gorge-terrain.js'
 import { mulberry32 } from '../src/core.js'
 import { vegetationContact } from '../src/brush.js'
@@ -167,6 +167,40 @@ for (const [grade, lo, hi] of [
   p.buffer = 0.16
   stepMotion(p, cmd, edge, 0.02)
   assert.ok(p.vy > 0, 'late jump failed')
+}
+for (const fps of [24, 60, 120]) {
+  const wall = open((x, z) => 10 - 2 * z)
+  const p = spawn(wall)
+  run(p, go, wall, 10, undefined, fps)
+  assert.ok(p.exhausted && p.speed === 0)
+  const resting = p.y
+  run(p, idle, wall, 3, undefined, fps)
+  assert.ok(p.stamina >= .3 && !p.exhausted && p.y === resting)
+  run(p, go, wall, .5, undefined, fps)
+  assert.ok(p.y > resting)
+
+  // A jump from rest reaches the lip but cannot clear the 3 m wall.
+  const ledge = {
+    height: (x, z) => z < -.5 ? 3 : 0,
+    resolve: (x, z, y) => [x, y < 2.76 ? Math.max(-.27, z) : z],
+  }
+  const q = spawn(ledge)
+  q.buffer = .16
+  run(q, { ...go, sprint: false, hold: true }, ledge, .5, undefined, fps)
+  assert.ok(q.climb?.hanging && q.stamina < 1 && !q.grounded)
+  const falling = structuredClone(q)
+  dropLedge(falling)
+  run(falling, go, ledge, .2, undefined, fps)
+  assert.ok(falling.air && !falling.climb && falling.y < q.y)
+  const tired = structuredClone(q)
+  tired.stamina = .01
+  run(tired, idle, ledge, 1, undefined, fps)
+  assert.ok(!tired.climb && tired.grounded && tired.y === 0)
+  q.buffer = .16
+  run(q, idle, ledge, .9, undefined, fps)
+  assert.ok(q.grounded && !q.climb && q.y === 3 && q.z < -.5)
+  resetBody(q)
+  assert.equal(q.stamina, 1)
 }
 const field = new Int16Array(readFileSync('public/maps/height.bin').buffer)
 sculptGorge(field)

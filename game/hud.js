@@ -395,7 +395,32 @@ export async function setupHud(controls, survey, asset, climate) {
     clearTimeout(toastTimer)
     toastTimer = setTimeout(() => toast.classList.remove('show'), 3400)
   }
+  const stamina = get('stamina')
+  const fill = stamina.querySelector('i')
+  const percent = stamina.querySelector('b')
+  const label = stamina.querySelector('span')
+  let hanging = false
+  function paintStamina() {
+    const caught = Boolean(player.climb?.hanging)
+    if (caught !== hanging) {
+      hanging = caught
+      get('jumpLabel').textContent = hanging ? 'Pull up' : 'Jump'
+      get('slideLabel').textContent = hanging ? 'Drop' : 'Slide'
+      get('jump').setAttribute('aria-label', hanging ? 'Pull up' : 'Jump')
+      get('slide').setAttribute('aria-label', hanging ? 'Drop' : 'Slide or crouch')
+      get('hud').classList.toggle('hanging', hanging)
+    }
+    stamina.hidden = player.stamina === 1 && !caught
+    if (stamina.hidden) return
+    const value = Math.ceil(player.stamina * 100)
+    const text = caught ? 'Grip' : player.exhausted ? 'Resting' : 'Stamina'
+    if (label.textContent !== text) label.textContent = text
+    if (percent.textContent !== value + '%') percent.textContent = value + '%'
+    fill.style.transform = 'scaleX(' + player.stamina + ')'
+    stamina.classList.toggle('low', player.stamina < .25 || player.exhausted)
+  }
   function paint() {
+    paintStamina()
     const p = guide()
     const yaw = controls.yaw
     if (get('biome').textContent !== biome(player)) get('biome').textContent = biome(player)

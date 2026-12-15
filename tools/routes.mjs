@@ -19,7 +19,7 @@ try {
     const source = await response.text()
     await route.fulfill({
       response,
-      body: source.replace(/const clock\s*=/, 'window.test={game,route,hud,hiker,height};const clock='),
+      body: source.replace(/const clock\s*=/, 'window.test={game,route,hud,hiker,height,camera};const clock='),
     })
   })
   await page.addInitScript(() => {
@@ -78,6 +78,30 @@ try {
     if (p.x < gorgeX - 21 || p.y < deck - .1) throw Error('Bridge deck missing')
     move('KeyW', 150)
     if (p.y > deck - 2) throw Error('Broken span still supports player')
+    // Catch the bell tower trim from its north face, then test both exits.
+    for (const action of ['KeyC', 'Space']) {
+      game.travel(11, [370, 259.585, Math.PI])
+      key('Space')
+      move('KeyW', 60)
+      game.clear()
+      test.hud.paint()
+      if (!p.climb?.hanging || document.querySelector('#stamina').hidden) throw Error('Missed ledge')
+      const { top } = p.climb
+      move(action, 65)
+      if (!p.grounded || (action === 'Space' ? Math.abs(p.y - top) > .01 : p.y >= top - 1))
+        throw Error('Failed ledge exit ' + action)
+    }
+    // Orbit with the tower behind the player. The camera should retract
+    // before reaching the wall and smoothly extend as the player walks away.
+    game.travel(11, [370, 258.6, 0])
+    game.step(1 / 60)
+    game.follow()
+    // The lower tower is 9.4 m wide and centered at z = 265.
+    const gap = 265 - 4.7 - test.camera.position.z
+    if (gap < test.camera.near || gap > .35) throw Error('Camera clipped the bell tower')
+    move('KeyW', 60)
+    game.follow()
+    if (test.camera.position.z - p.z < 2.8) throw Error('Camera stayed retracted')
     game.travel(7)
     move('KeyW', 400)
     if (p.swim || p.x > -4 || p.y < .5) throw Error('Village bridge crossing failed')

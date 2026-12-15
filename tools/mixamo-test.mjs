@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
+import { Group } from 'three'
+import { mixamoClimbContact } from '../game/climb-contact.js'
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { motionController } from '../game/mixamo.js'
@@ -98,3 +100,40 @@ check('Swimming', { swim: true, speed: 2 }, 60, 0, -2)
 check('Swimming To Edge', { swim: true, speed: 2 }, 30)
 assert.deepEqual(seen, new Set(animations.map(a => a.name)))
 console.log('Mixamo mesh, gameplay and paraglider steering passed')
+
+// Test the actual packed rig. Restore before each sample, including frames
+// where the mixer leaves an unchanged track untouched.
+const avatar = new Group()
+avatar.add(scene)
+scene.rotation.y = Math.PI
+scene.scale.setScalar(.01)
+const contact = mixamoClimbContact(scene, () => -1)
+const body = { ...createMotion(), x: 10 }
+function pose(floor) {
+  contact.restore()
+  avatar.position.set(body.x, 0, 0)
+  play(body, 1 / 60, 0, 0)
+  contact.adjust(avatar, body, Boolean(body.climb), false, 1 / 60, undefined, floor)
+}
+for (const slope of [-.54, 0, .38]) {
+  const floor = (x, z) => slope * (x - body.x) - .18 * z
+  for (let i = 0; i < 60; i++) pose(floor)
+  for (const side of ['Left', 'Right']) {
+    const toe = point(side + 'ToeBase'), ankle = point(side + 'Foot')
+    assert.ok(Math.abs(toe.y - floor(toe.x, toe.z)) < .015)
+    assert.ok(Math.abs(ankle.y - .088 - floor(ankle.x, ankle.z)) < .04)
+  }
+}
+body.grounded = false
+body.climb = { x: body.x, z: 0, lip: .48, top: 1.46, nx: 0, nz: -1, t: 0, hanging: true }
+for (let i = 0; i < 60; i++) pose(() => 0)
+for (const side of ['Left', 'Right']) {
+  const hand = point(side + 'Hand')
+  for (const joint of ['Leg', 'Foot', 'ToeBase']) {
+    const gap = point(side + joint).z + body.climb.lip
+    assert.ok(gap > 0 && (joint !== 'ToeBase' || gap < .05), side + joint + ' wall gap ' + gap)
+  }
+  assert.ok(Math.abs(hand.y - body.climb.top - .035) < .015)
+  assert.ok(Math.abs(hand.z + body.climb.lip) < .015)
+}
+console.log('Foot placement and ledge grip passed')

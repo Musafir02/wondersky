@@ -19,7 +19,7 @@ function group(parent, x = 0, y = 0, z = 0) {
 }
 // Sample each ankle after animation. A lifted foot leaves a softer, lighter
 // contact patch, independently of the full silhouette in the sun depth pass.
-function makeShadow(scene) {
+function makeShadow(scene, floorAt) {
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 64
   const ctx = canvas.getContext('2d')
@@ -49,7 +49,7 @@ function makeShadow(scene) {
       if (!patch.visible) continue
       feet[index].getWorldPosition(ankle)
       const x = ankle.x + .055 * s, z = ankle.z - .055 * c
-      const floor = surfaceAt(x, z, y, height(x, z))
+      const floor = floorAt(x, z)
       const gap = Math.max(0, ankle.y - floor - .11, lift)
       patch.visible = gap < .65 && Math.abs(floor - y + lift) < .65
       if (!patch.visible) continue
@@ -62,7 +62,7 @@ function makeShadow(scene) {
       for (let i = 0; i < pos.count; i++) {
         const u = pos.getX(i) * spread, v = pos.getZ(i) * spread
         const a = x + c * u - s * v, b = z + s * u + c * v
-        const ground = surfaceAt(a, b, y, height(a, b))
+        const ground = floorAt(a, b)
         pos.setY(i, Math.abs(ground - floor) < .38 ? ground + .018 : floor - .08)
       }
       pos.needsUpdate = true
@@ -70,7 +70,7 @@ function makeShadow(scene) {
   }
 }
 
-export async function makeHiker(scene, url) {
+export async function makeHiker(scene, url, floorAt) {
   const avatar = group(scene)
   const pelvis = group(avatar)
   const body = group(pelvis)
@@ -95,7 +95,7 @@ export async function makeHiker(scene, url) {
   const rig = { pelvis, body, head, limbs, wallBones }
   const rockContact = mixamoClimbContact(mixamo.root, height)
   const feet = ['Left', 'Right'].map(side => mixamo.root.getObjectByName('mixamorig' + side + 'Foot'))
-  const shadow = makeShadow(scene)
+  const shadow = makeShadow(scene, floorAt)
   const swap = document.getElementById('outfit')
   let custom = null, customContact = null
   const picker = document.getElementById('modelFile')
@@ -161,12 +161,12 @@ export async function makeHiker(scene, url) {
     const frame = wall ? 60 * (motion === 'Climbing Down Wall' ? 1 - wallPhase : wallPhase) : undefined
     if (custom) {
       customContact.restore()
-      customClimb = T.MathUtils.damp(customClimb, wall ? 1 : 0, 22, dt)
+      customClimb = T.MathUtils.damp(customClimb, wall || player.climb?.lip ? 1 : 0, 22, dt)
       const customStep = customPose(player, time, dt)
       if (!wall) step = customStep
     }
     const contact = customContact || rockContact
-    contact.adjust(avatar, player, Boolean(player.climb || (player.grounded && wall)), deck, dt, frame)
+    contact.adjust(avatar, player, Boolean(player.climb || (player.grounded && wall)), deck, dt, frame, floorAt, custom?.sole)
     shadow(custom?.feet || feet, heading, y, lift, swim)
     return step
   }

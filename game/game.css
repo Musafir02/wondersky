@@ -258,6 +258,39 @@ nav button:hover,
   opacity: 1;
   background: var(--gold);
 }
+#stamina {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(var(--bottom) + 78px);
+  background: #102021bf;
+  border: 1px solid #ffffff40;
+  border-radius: 10px;
+  width: 164px;
+  padding: 9px 13px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+#stamina > div {
+  display: flex;
+  justify-content: space-between;
+}
+#stamina .track {
+  background: #ffffff38;
+  height: 4px;
+  border-radius: 3px;
+  overflow: hidden;
+  margin-top: 6px;
+}
+#stamina i {
+  width: 100%;
+  transform-origin: left;
+  background: var(--gold);
+}
+#stamina.low i {
+  background: #ff956c;
+}
 #controls {
   bottom: var(--bottom);
   gap: clamp(8px, 1.5vw, 20px);
@@ -518,6 +551,20 @@ dialog .primary:hover {
   }
 }
 @media (pointer: coarse), (max-width: 820px) {
+  #stamina {
+    bottom: calc(var(--bottom) + 4px);
+    width: clamp(108px, 32vw, 150px);
+    padding: 7px 9px;
+    font-size: 11px;
+  }
+  .hanging #sprint, .hanging .touch svg {
+    display: none;
+  }
+  .hanging #jump::after, .hanging #slide::after {
+    content: attr(aria-label);
+    font-size: 12px;
+    font-weight: bold;
+  }
   #controls {
     display: none;
   }
