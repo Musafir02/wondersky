@@ -28,6 +28,7 @@ function fitLimb({ upper, lower, end, tip, radius }, surface) {
   const nextPad = new Vector3(), nextBase = new Vector3()
   const rotation = new Quaternion(), parent = new Quaternion(), aim = new Quaternion(), local = new Quaternion()
   const oldDirection = new Vector3(), newDirection = new Vector3()
+  const animatedAxis = new Vector3(), animatedBend = new Vector3()
   const tipFraction = .6
   let planted = false, swing = 1, adjusted = false
 
@@ -37,7 +38,7 @@ function fitLimb({ upper, lower, end, tip, radius }, surface) {
     point.y = Math.max(point.y, surface(point.x, point.z) + gap * .65)
   }
 
-  function findHold(wall, reach, advance) {
+  function findHold(wall, reach, minReach, advance) {
     nextPad.copy(pad).addScaledVector(advance, .8)
     nextBase.copy(base).add(advance)
     // Project toward the face along its normal, then look around that point
@@ -58,7 +59,8 @@ function fitLimb({ upper, lower, end, tip, radius }, surface) {
         const extension = target.distanceTo(base)
         const excess = Math.max(0, extension - reach * .9)
         const nextExcess = Math.max(0, target.distanceTo(nextBase) - reach * .87)
-        const cost = candidate.distanceToSquared(nextPad) + 18 * excess ** 2 + 8 * nextExcess ** 2
+        const compression = Math.max(0, minReach - extension)
+        const cost = candidate.distanceToSquared(nextPad) + 18 * excess ** 2 + 8 * nextExcess ** 2 + 14 * compression ** 2
         if (cost >= score) continue
         score = cost
         goal.set(trial.x + x * .09, 0, trial.z + z * .09)
@@ -94,9 +96,17 @@ function fitLimb({ upper, lower, end, tip, radius }, surface) {
       tipOffset.subVectors(pad, animated)
       const a = base.distanceTo(joint), b = joint.distanceTo(animated)
       if (Math.min(a, b) < .001) return false
-      const reach = a + b - .012
+      // Preserve the source clip's bend plane and limit extra flexion.
+      animatedAxis.subVectors(animated, base)
+      const animatedReach = animatedAxis.length()
+      animatedAxis.normalize()
+      animatedBend.subVectors(joint, base)
+      animatedBend.addScaledVector(animatedAxis, -animatedBend.dot(animatedAxis))
+      const reach = a + b - Math.min(.012, Math.min(a, b) * .1)
+      const sourceAngle = Math.acos(clamp((a * a + b * b - animatedReach ** 2) / (2 * a * b), -1, 1))
+      const minReach = Math.sqrt(a * a + b * b - 2 * a * b * Math.cos(Math.max(.52, sourceAngle - .36)))
       if (!planted) {
-        findHold(wall, reach, advance)
+        findHold(wall, reach, minReach, advance)
         hold.copy(goal)
         planted = true
       }
@@ -104,7 +114,7 @@ function fitLimb({ upper, lower, end, tip, radius }, surface) {
       const extension = target.copy(candidate).sub(tipOffset).distanceTo(base)
       if (swing >= 1 && (extension > reach * 1.03 ||
           (!partnerSwinging && (extension > reach * .94 || candidate.distanceToSquared(pad) > .19)))) {
-        findHold(wall, reach, advance)
+        findHold(wall, reach, minReach, advance)
         if (hold.distanceToSquared(goal) > .075 ** 2) {
           from.copy(hold)
           swing = 0
@@ -124,7 +134,8 @@ function fitLimb({ upper, lower, end, tip, radius }, surface) {
         tangent.copy(tipOffset).addScaledVector(surfaceNormal, -tipOffset.dot(surfaceNormal))
         if (tangent.lengthSq() > 1e-6) {
           aim.setFromUnitVectors(oldDirection.copy(tipOffset).normalize(), tangent.normalize())
-          rotation.premultiply(local.identity().slerp(aim, weight))
+          const correction = Math.min(weight, .28 / Math.max(.001, local.identity().angleTo(aim)))
+          rotation.premultiply(local.slerp(aim, correction))
           tipOffset.applyQuaternion(local)
         }
       }
@@ -136,17 +147,42 @@ function fitLimb({ upper, lower, end, tip, radius }, surface) {
         surface(tipX, tipZ) + tipOffset.y * (1 - 1 / tipFraction) + .018)
       target.sub(tipOffset)
       direction.subVectors(target, base)
-      const distance = clamp(direction.length(), Math.abs(a - b) + .01, reach)
+      const requested = direction.length()
       direction.normalize()
+      let distance = clamp(requested, Math.min(minReach, reach), reach)
+      if (distance > requested) {
+        trial.copy(base).addScaledVector(direction, distance)
+        const jointClear = trial.y >= surface(trial.x, trial.z) + .025
+        trial.addScaledVector(tipOffset, 1 / tipFraction)
+        if (!jointClear || trial.y < surface(trial.x, trial.z) + .015) {
+          distance = clamp(requested, Math.abs(a - b) + .008, reach)
+        }
+      }
       const along = (a * a - b * b + distance * distance) / (2 * distance)
       const fold = Math.sqrt(Math.max(0, a * a - along * along))
-      bend.subVectors(joint, base).addScaledVector(direction, -bend.dot(direction)).normalize()
+      aim.setFromUnitVectors(animatedAxis, direction)
+      bend.copy(animatedBend).applyQuaternion(aim).normalize()
       outward.copy(wall).addScaledVector(direction, -wall.dot(direction)).normalize()
-      // Keep the animation's bend unless that sends the knee or elbow into rock.
-      for (let attempt = 0; attempt < 4; attempt++) {
-        knee.copy(base).addScaledVector(direction, along).addScaledVector(bend, fold)
-        if (knee.y >= surface(knee.x, knee.z) + .055) break
-        bend.lerp(outward, .55).normalize()
+      if (bend.lengthSq() < .5) bend.copy(outward)
+      knee.copy(base).addScaledVector(direction, along).addScaledVector(bend, fold)
+      // Use the smallest outward swivel that clears the rock.
+      const clearance = () => knee.y - surface(knee.x, knee.z)
+      if (clearance() < .055 && outward.lengthSq() > .5) {
+        aim.setFromUnitVectors(bend, outward)
+        let best = clearance()
+        trial.copy(knee)
+        for (let i = 1; i <= 6; i++) {
+          local.identity().slerp(aim, i / 6)
+          knee.copy(bend).applyQuaternion(local).multiplyScalar(fold)
+            .addScaledVector(direction, along).add(base)
+          const gap = clearance()
+          if (gap > best) {
+            best = gap
+            trial.copy(knee)
+          }
+          if (gap >= .055) break
+        }
+        knee.copy(trial)
       }
       bones.forEach((bone, i) => original[i].copy(bone.quaternion))
       adjusted = true
