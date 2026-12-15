@@ -1,54 +1,209 @@
-import { Vector3 } from 'three'
+import { MathUtils, Quaternion, Vector3 } from 'three'
 
-export function climbContact(root, height) {
-  function triangleHeight(x, z) {
+const { clamp, smoothstep } = MathUtils
+
+function rockSurface(height) {
+  return (x, z, normal) => {
     const i = Math.floor(x), j = Math.floor(z)
     const u = x - i, v = z - j
     const b = height(i, j + 1), c = height(i + 1, j)
-    return u + v <= 1
-      ? height(i, j) * (1 - u - v) + b * v + c * u
-      : height(i + 1, j + 1) * (u + v - 1) + b * (1 - u) + c * (1 - v)
+    if (u + v <= 1) {
+      const a = height(i, j)
+      normal?.set(a - c, 1, a - b).normalize()
+      return a + (c - a) * u + (b - a) * v
+    }
+    const d = height(i + 1, j + 1)
+    normal?.set(b - d, 1, c - d).normalize()
+    return d + (b - d) * (1 - u) + (c - d) * (1 - v)
   }
-  const probes = []
-  function add(name, radius) {
-    const bone = root.getObjectByName('mixamorig' + name)
-    probes.push({ bone, radius, point: new Vector3() })
+}
+
+function fitLimb({ upper, lower, end, tip, radius }, surface) {
+  const bones = [upper, lower, end]
+  const original = bones.map(() => new Quaternion())
+  const [base, joint, animated, pad, tipOffset, target, direction, bend, outward, knee] =
+    Array.from({ length: 10 }, () => new Vector3())
+  const [hold, from, goal, candidate, surfaceNormal, trial, tangent] =
+    Array.from({ length: 7 }, () => new Vector3())
+  const nextPad = new Vector3(), nextBase = new Vector3()
+  const rotation = new Quaternion(), parent = new Quaternion(), aim = new Quaternion(), local = new Quaternion()
+  const oldDirection = new Vector3(), newDirection = new Vector3()
+  const tipFraction = .6
+  let planted = false, swing = 1, adjusted = false
+
+  function pointOnRock(point, x, z, gap = radius) {
+    const y = surface(x, z, surfaceNormal)
+    point.set(x, y, z).addScaledVector(surfaceNormal, gap)
+    point.y = Math.max(point.y, surface(point.x, point.z) + gap * .65)
   }
-  add('Hips', .14)
-  add('Spine2', .14)
-  add('Head', .12)
-  for (const side of ['Left', 'Right']) {
-    add(side + 'Leg', .075)
-    add(side + 'Foot', .065)
-    add(side + 'ToeBase', .04)
-    add(side + 'Toe_End', .025)
-    add(side + 'Hand', .055)
-    add(side + 'HandMiddle3', .02)
-    add(side + 'ForeArm', .06)
+
+  function findHold(wall, reach, advance) {
+    nextPad.copy(pad).addScaledVector(advance, .8)
+    nextBase.copy(base).add(advance)
+    // Project toward the face along its normal, then look around that point
+    // for the nearest hold the bent limb can reach.
+    let lo = -1.35, hi = 1.35
+    for (let i = 0; i < 12; i++) {
+      const distance = (lo + hi) * .5
+      trial.copy(nextPad).addScaledVector(wall, distance)
+      if (trial.y > surface(trial.x, trial.z)) hi = distance
+      else lo = distance
+    }
+    trial.copy(nextPad).addScaledVector(wall, hi)
+    let score = Infinity
+    for (let x = -3; x <= 3; x++) {
+      for (let z = -3; z <= 3; z++) {
+        pointOnRock(candidate, trial.x + x * .09, trial.z + z * .09)
+        target.copy(candidate).sub(tipOffset)
+        const extension = target.distanceTo(base)
+        const excess = Math.max(0, extension - reach * .9)
+        const nextExcess = Math.max(0, target.distanceTo(nextBase) - reach * .87)
+        const cost = candidate.distanceToSquared(nextPad) + 18 * excess ** 2 + 8 * nextExcess ** 2
+        if (cost >= score) continue
+        score = cost
+        goal.set(trial.x + x * .09, 0, trial.z + z * .09)
+      }
+    }
   }
-  const normal = new Vector3()
-  const offset = new Vector3()
-  const previous = new Vector3(Infinity, 0, 0)
-  return function adjust(avatar, player, grade, deck, dt) {
-    const { x, z, grounded, climb, scramble } = player
-    if (deck || (!grounded && !climb) || previous.distanceToSquared(avatar.position) > 9) offset.set(0, 0, 0)
-    previous.copy(avatar.position)
-    const wall = root.userData.motion === 'Climbing Up Wall' || root.userData.motion === 'Climbing Down Wall'
+
+  function turnBone(bone, origin, child, destination) {
+    oldDirection.subVectors(child, origin).normalize()
+    newDirection.subVectors(destination, origin).normalize()
+    aim.setFromUnitVectors(oldDirection, newDirection)
+    bone.parent.getWorldQuaternion(parent)
+    bone.quaternion.premultiply(local.copy(parent).invert().multiply(aim).multiply(parent))
+    bone.updateWorldMatrix(false, true)
+  }
+
+  return {
+    restore() {
+      if (!adjusted) return
+      bones.forEach((bone, i) => bone.quaternion.copy(original[i]))
+      adjusted = false
+    },
+    reset() {
+      planted = false
+      swing = 1
+    },
+    fit(wall, advance, dt, weight, partnerSwinging) {
+      upper.getWorldPosition(base)
+      lower.getWorldPosition(joint)
+      end.getWorldPosition(animated)
+      if (tip) tip.getWorldPosition(pad).lerp(animated, 1 - tipFraction)
+      else pad.copy(animated)
+      tipOffset.subVectors(pad, animated)
+      const a = base.distanceTo(joint), b = joint.distanceTo(animated)
+      if (Math.min(a, b) < .001) return false
+      const reach = a + b - .012
+      if (!planted) {
+        findHold(wall, reach, advance)
+        hold.copy(goal)
+        planted = true
+      }
+      pointOnRock(candidate, hold.x, hold.z)
+      const extension = target.copy(candidate).sub(tipOffset).distanceTo(base)
+      if (swing >= 1 && (extension > reach * 1.03 ||
+          (!partnerSwinging && (extension > reach * .94 || candidate.distanceToSquared(pad) > .19)))) {
+        findHold(wall, reach, advance)
+        if (hold.distanceToSquared(goal) > .075 ** 2) {
+          from.copy(hold)
+          swing = 0
+        }
+      }
+      let lift = 0
+      if (swing < 1) {
+        swing = Math.min(1, swing + dt / MathUtils.lerp(.16, .09, smoothstep(advance.length(), .12, .5)))
+        hold.lerpVectors(from, goal, smoothstep(swing, 0, 1))
+        lift = .085 * Math.sin(Math.PI * swing)
+      }
+      pointOnRock(candidate, hold.x, hold.z, radius + lift)
+      end.getWorldQuaternion(rotation)
+      if (tipOffset.lengthSq() > 1e-6) {
+        // Brace the palm or sole along the face so the wrist and toe follow
+        // the same surface as the contact point.
+        tangent.copy(tipOffset).addScaledVector(surfaceNormal, -tipOffset.dot(surfaceNormal))
+        if (tangent.lengthSq() > 1e-6) {
+          aim.setFromUnitVectors(oldDirection.copy(tipOffset).normalize(), tangent.normalize())
+          rotation.premultiply(local.identity().slerp(aim, weight))
+          tipOffset.applyQuaternion(local)
+        }
+      }
+      target.copy(candidate).lerp(pad, 1 - weight)
+      const endX = target.x - tipOffset.x, endZ = target.z - tipOffset.z
+      const tipX = endX + tipOffset.x / tipFraction, tipZ = endZ + tipOffset.z / tipFraction
+      target.y = Math.max(target.y,
+        surface(endX, endZ) + tipOffset.y + .03,
+        surface(tipX, tipZ) + tipOffset.y * (1 - 1 / tipFraction) + .018)
+      target.sub(tipOffset)
+      direction.subVectors(target, base)
+      const distance = clamp(direction.length(), Math.abs(a - b) + .01, reach)
+      direction.normalize()
+      const along = (a * a - b * b + distance * distance) / (2 * distance)
+      const fold = Math.sqrt(Math.max(0, a * a - along * along))
+      bend.subVectors(joint, base).addScaledVector(direction, -bend.dot(direction)).normalize()
+      outward.copy(wall).addScaledVector(direction, -wall.dot(direction)).normalize()
+      // Keep the animation's bend unless that sends the knee or elbow into rock.
+      for (let attempt = 0; attempt < 4; attempt++) {
+        knee.copy(base).addScaledVector(direction, along).addScaledVector(bend, fold)
+        if (knee.y >= surface(knee.x, knee.z) + .055) break
+        bend.lerp(outward, .55).normalize()
+      }
+      bones.forEach((bone, i) => original[i].copy(bone.quaternion))
+      adjusted = true
+      turnBone(upper, base, joint, knee)
+      lower.getWorldPosition(joint)
+      end.getWorldPosition(animated)
+      target.copy(base).addScaledVector(direction, distance)
+      turnBone(lower, joint, animated, target)
+      // Preserve the animated wrist and ankle orientation after moving their joints.
+      end.parent.getWorldQuaternion(parent)
+      end.quaternion.copy(parent.invert().multiply(rotation))
+      end.updateWorldMatrix(false, true)
+      return swing < 1
+    },
+  }
+}
+
+export function climbContact(height, probes, chains) {
+  // Close terrain tiles render these same two triangles per height sample.
+  const surface = rockSurface(height)
+  const limbs = chains.map(chain => fitLimb(chain, surface))
+  const checks = probes.filter(({ bone }) => bone).map(probe => ({ ...probe, point: new Vector3() }))
+  const normal = new Vector3(), offset = new Vector3()
+  const previous = new Vector3(Infinity, 0, 0), position = new Vector3(), advance = new Vector3()
+  const swinging = limbs.map(() => false)
+  let weight = 0
+
+  function restore() {
+    limbs.forEach(limb => limb.restore())
+  }
+
+  function adjust(avatar, player, climbing, deck, dt) {
+    const { x, y, z, grounded, climb } = player
+    position.set(x, y, z)
+    const reset = deck || (!grounded && !climb) || previous.distanceToSquared(position) > 9
+    if (reset || !dt) advance.set(0, 0, 0)
+    else advance.subVectors(position, previous).multiplyScalar(.095 / dt).clampLength(0, .6)
+    previous.copy(position)
+    if (reset || !climbing) {
+      limbs.forEach(limb => limb.reset())
+      swinging.fill(false)
+      weight = 0
+    }
+    if (reset) offset.set(0, 0, 0)
     offset.multiplyScalar(Math.exp(-dt * 13))
-    if (!deck && (climb || (grounded && (wall || scramble > .02 || Math.abs(grade) > .85)))) {
+    if (!deck && climbing) {
       const r = .36
       normal.set(height(x - r, z) - height(x + r, z), 2 * r, height(x, z - r) - height(x, z + r)).normalize()
       avatar.updateMatrixWorld(true)
-      for (const probe of probes) probe.point.setFromMatrixPosition(probe.bone.matrixWorld)
+      for (const probe of checks) probe.point.setFromMatrixPosition(probe.bone.matrixWorld)
       const intersects = distance => {
         const dx = normal.x * distance, dy = normal.y * distance, dz = normal.z * distance
-        for (const { point, radius } of probes) {
-          if (triangleHeight(point.x + dx, point.z + dz) + radius / Math.max(.25, normal.y) > point.y + dy) return true
-        }
-        return false
+        return checks.some(({ point, radius }) =>
+          surface(point.x + dx, point.z + dz) + radius / Math.max(.25, normal.y) > point.y + dy)
       }
-      let lo = 0, hi = .85
       if (intersects(0)) {
+        let lo = 0, hi = .85
         for (let i = 0; i < 7; i++) {
           const mid = (lo + hi) * .5
           if (intersects(mid)) lo = mid
@@ -57,7 +212,35 @@ export function climbContact(root, height) {
         const distance = Math.max(hi, offset.dot(normal))
         offset.copy(normal).multiplyScalar(distance)
       }
+      avatar.position.add(offset)
+      avatar.updateMatrixWorld(true)
+      weight = Math.min(1, weight + dt / .075)
+      limbs.forEach((limb, i) => {
+        // Chains are ordered hand, foot for each side. Prefer keeping
+        // the other hand or foot planted during the reach.
+        const opposite = (i + 2) % limbs.length
+        swinging[i] = limb.fit(normal, advance, dt, smoothstep(weight, 0, 1), swinging[opposite])
+      })
+    } else {
+      avatar.position.add(offset)
     }
-    avatar.position.add(offset)
   }
+  return { restore, adjust }
+}
+
+export function mixamoClimbContact(root, height) {
+  const bone = name => root.getObjectByName('mixamorig' + name)
+  const probes = [
+    { bone: bone('Hips'), radius: .14 },
+    { bone: bone('Spine2'), radius: .14 },
+    { bone: bone('Head'), radius: .12 },
+  ]
+  const chains = ['Left', 'Right'].flatMap(side => {
+    const joint = name => bone(side + name)
+    return [
+      { upper: joint('Arm'), lower: joint('ForeArm'), end: joint('Hand'), tip: joint('HandMiddle3'), radius: .04 },
+      { upper: joint('UpLeg'), lower: joint('Leg'), end: joint('Foot'), tip: joint('ToeBase'), radius: .065 },
+    ]
+  })
+  return climbContact(height, probes, chains)
 }

@@ -151,13 +151,21 @@ try {
     const probes = ['Left', 'Right'].flatMap(side =>
       ['Leg', 'Foot', 'Hand', 'ToeBase'].map(name => model.getObjectByName('mixamorig' + side + name)))
     const point = model.position.clone()
+    const pads = ['HandMiddle3', 'ToeBase'].map(name =>
+      ['Left', 'Right'].map(side => model.getObjectByName('mixamorig' + side + name)))
+    function nearestPad(pair) {
+      return Math.min(...pair.map(bone => {
+        bone.getWorldPosition(point)
+        return point.y - test.height(point.x, point.z)
+      }))
+    }
     for (const [z, heading, frames, expected] of [
       [-32.5, Math.PI, 80, 'Climbing Up Wall'],
       [-30, 0, 24, 'Climbing Down Wall'],
     ]) {
       game.travel(8, [-229, z, heading])
       key('KeyW')
-      let climbing = 0
+      let climbing = 0, supported = 0
       for (let i = 0; i < frames; i++) {
         if (stridePose(i) !== expected) continue
         climbing++
@@ -167,8 +175,10 @@ try {
           closest = Math.min(closest, point.y - test.height(point.x, point.z))
         }
         if (closest < -.02 || closest > .55) throw Error(expected + ' rock clearance ' + closest)
+        if (climbing > 6 && pads.every(pair => nearestPad(pair) < .24)) supported++
       }
       if (climbing < frames / 2) throw Error('Missing ' + expected)
+      if (supported < (climbing - 6) * .7) throw Error(expected + ' lost hand or foot contact too often')
     }
     game.travel(8)
     walkTo('KeyW', 'x', aqueduct.junction)
