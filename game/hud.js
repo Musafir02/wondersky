@@ -38,7 +38,7 @@ function compass(ctx, yaw, bearing) {
   }
 }
 
-export async function setupHud(controls, survey, asset) {
+export async function setupHud(controls, survey, asset, climate) {
   const chart = new Image()
   chart.src = asset('chart.webp')
   await chart.decode()
@@ -112,6 +112,7 @@ export async function setupHud(controls, survey, asset) {
   }
   let pauseOnUnlock = false
   function open(showMap) {
+    climate.showTime()
     controls.clear()
     paused = true
     pauseOnUnlock = false
@@ -123,7 +124,8 @@ export async function setupHud(controls, survey, asset) {
     get('reset').textContent = finished ? 'Start a new survey' : 'Return to riverbank'
     get('help').textContent = finished
       ? 'You found all six flags. Keep exploring or reset the survey.'
-      : 'Visit all six flags in any order. Click the landscape for mouse look or swipe to turn. Use the stick or WASD to move. Hold Shift or tap the runner to toggle sprint while moving. Press C or tap the slide button to crouch, or slide while running. Tap Space or the jump button for a hop. Hold for a higher jump. Keep moving uphill to climb automatically. Release to hold on. Jump to pull yourself over short ledges. Open the map with M. Swim by walking into deep water.'
+      : 'Visit six flags in any order. Click or swipe to look. Move with WASD or the stick. Hold Shift or tap the runner to sprint. C crouches or slides. Hold jump to leap higher. Move uphill to climb and jump to pull over ledges. Walk into deep water to swim.'
+    get('help').textContent += ' Open the map (M) and travel to Icefall Pass. Press G or tap Glide to launch. Steer left or right and pull back to slow down. Fold with G or land automatically.'
     if (showMap) {
       position(playerPin, player)
       choose(Math.max(0, survey.active))
@@ -170,7 +172,7 @@ export async function setupHud(controls, survey, asset) {
     close()
   }
   window.addEventListener('keydown', (e) => {
-    if (e.repeat) return
+    if (e.repeat || e.target.tagName === 'SELECT') return
     if (e.code === 'KeyM') paused ? close() : open(true)
     if (e.code === 'Escape' && !paused) {
       e.preventDefault()
@@ -201,7 +203,12 @@ export async function setupHud(controls, survey, asset) {
         marker.hidden = false
         marker.style.left = (1 + pin.x) * 50 + '%'
         const overHiker = Math.abs(pin.x) * innerWidth < 0.19 * innerHeight
-        marker.style.top = (1 - (overHiker ? Math.max(0.025, pin.y) : pin.y)) * 50 + '%'
+        let top = (1 - (overHiker ? Math.max(0.025, pin.y) : pin.y)) * 0.5 * innerHeight
+        // A flag below the wing can pass behind the objective on tall screens.
+        if (player.gliding && camera.aspect < 1 && pin.x < 0 && pin.y < 0) {
+          top = Math.min(top, get('objective').getBoundingClientRect().top - 5)
+        }
+        marker.style.top = top + 'px'
         get('distance').textContent = meters(p) + ' m'
       }
     }

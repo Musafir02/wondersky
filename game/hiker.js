@@ -512,6 +512,8 @@ export function makeHiker(scene) {
       turn = 0,
       pull = 0,
       vy = 0,
+      wing = 0,
+      bank = 0,
     },
     time,
     dt,
@@ -528,6 +530,7 @@ export function makeHiker(scene) {
     // down to the riverbed at the same rate as the stroke fades out.
     avatar.position.set(x, swim || lift > 0 ? y : y + water * Math.max(0, -0.18 - y), z)
     avatar.rotation.y = -heading
+    avatar.rotation.z = -0.29 * bank * wing
     pace = T.MathUtils.damp(pace, Math.min(1, speed / 0.98), 13, dt)
     water = T.MathUtils.damp(water, swim ? 1 : 0, 9, dt)
     const run = clamp((speed - 2.1) / 3, 0, 1)
@@ -627,6 +630,22 @@ export function makeHiker(scene) {
     if (scramble > 0.001) {
       const angle = Math.atan(Math.max(0.8, grade))
       scramblePose(avatar, pelvis, body, head, limbs, angle, phase, scramble)
+    }
+    if (wing > 0) {
+      const glide = (a, b) => T.MathUtils.lerp(a, b, wing)
+      pelvis.position.y = glide(pelvis.position.y, 0.9)
+      body.rotation.x = glide(body.rotation.x, 0.08)
+      body.rotation.y = glide(body.rotation.y, 0)
+      body.rotation.z = glide(body.rotation.z, 0)
+      head.rotation.x = glide(head.rotation.x, -0.18)
+      for (const { side, arm, elbow, thigh, shin, boot } of limbs) {
+        arm.rotation.z = glide(arm.rotation.z, side * 0.23)
+        arm.rotation.x = glide(arm.rotation.x, 2.24 - side * bank * 0.12)
+        elbow.rotation.x = glide(elbow.rotation.x, 1.06)
+        thigh.rotation.x = glide(thigh.rotation.x, 1.17 + side * 0.09 * sin(time * 2.6))
+        shin.rotation.x = glide(shin.rotation.x, -1.28)
+        boot.rotation.x = glide(boot.rotation.x, -0.14)
+      }
     }
     if (limbs[0].fingers) {
       curl = T.MathUtils.damp(

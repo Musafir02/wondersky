@@ -40,7 +40,7 @@ export const trails = [
     x: 439,
     z: -664,
     entry: [483, -631, -0.94],
-    note: 'Cross the northeast snowfield. Keep moving uphill to climb steep slopes.',
+    note: 'Launch from the trailhead with G or Glide, or cross the snowfield on foot.',
   },
   {
     name: 'Saltwind Point',
@@ -101,7 +101,7 @@ export function survey(scene) {
         vertices.setZ(k, offset * 0.14 * Math.sin(offset * 7 - time * 4 + i))
       }
       vertices.needsUpdate = true
-      if (visited.has(i) || Math.hypot(point.x - player.x, point.z - player.z) > 4.2) return
+      if (visited.has(i) || player.lift > 4.2 || Math.hypot(point.x - player.x, point.z - player.z) > 4.2) return
       visited.add(i)
       collected.push(point)
       poles[i].material.color.setHex(0x55aba0)

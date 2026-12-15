@@ -27,6 +27,9 @@ export function resetBody(p) {
     surfaceSpeed: 0,
     grounded: true,
     air: false,
+    gliding: false,
+    bank: 0,
+    wing: 0,
     low: false,
     sliding: false,
     swim: false,
@@ -43,6 +46,32 @@ export function resetBody(p) {
     slideTime: 0,
     slideLock: 0,
   })
+}
+
+export function canGlide(p, yaw, height) {
+  if (p.swim || p.climb || p.low || p.sliding || p.y < 2) return false
+  if (p.air && p.lift > 1.65) return true
+  const below = (d) => p.y - Math.max(0, height(p.x + d * sin(yaw), p.z - d * cos(yaw)))
+  return below(12) > 4 && below(2) > 0 && below(6) > 0.4
+}
+
+export function toggleGlider(p, yaw, height) {
+  if (p.gliding) {
+    p.gliding = false
+    return
+  }
+  if (!canGlide(p, yaw, height)) return
+  // Only the initial running takeoff can give lift. Reopening in a fall
+  // catches the descent without letting repeated toggles gain altitude.
+  p.vy = p.air ? Math.max(-6, p.vy) : 3
+  p.heading = yaw
+  p.vx = 10 * sin(yaw)
+  p.vz = -10 * cos(yaw)
+  p.speed = 10
+  p.air = p.gliding = true
+  p.grounded = false
+  p.buffer = p.grace = 0
+  p.launch = null
 }
 
 export function startSlide(p) {
@@ -155,7 +184,7 @@ function vertical(p, ground, hold, h) {
   if (deep && (p.swim || p.y <= 0.04)) {
     if (!p.swim) {
       p.vy = Math.max(-11, p.vy)
-      p.low = p.sliding = p.air = false
+      p.low = p.sliding = p.air = p.gliding = false
       p.swim = true
       p.launch = null
       p.grace = 0
@@ -182,15 +211,21 @@ function vertical(p, ground, hold, h) {
       p.vy = Math.min(p.vy, Math.sqrt(2 * gravity * remaining))
       p.launch = null
     }
-    p.y += h * (p.vy - 0.5 * gravity * h)
-    p.vy = Math.max(-32, p.vy - gravity * h)
+    if (p.gliding) {
+      p.vy = damp(p.vy, -1.65 - Math.abs(p.bank) * 0.85, 2.8, h)
+      p.y += h * p.vy
+      if (p.y <= 0) p.gliding = false
+    } else {
+      p.y += h * (p.vy - 0.5 * gravity * h)
+      p.vy = Math.max(-32, p.vy - gravity * h)
+    }
     if (p.y <= ground) {
       p.land = clamp(-p.vy / 10, 0, 1)
       const loss = 1 - 0.21 * p.land
       p.vx *= loss
       p.vz *= loss
       p.launch = null
-      p.air = false
+      p.air = p.gliding = false
     }
   }
   if (!p.air) {
@@ -207,6 +242,8 @@ function integrate(p, input, env, h) {
   const floor = height(x, z)
   p.land = Math.max(0, p.land - h * 5.5)
   p.slideLock = Math.max(0, p.slideLock - h)
+  p.bank = damp(p.bank, p.gliding ? input.steer || 0 : 0, 5, h)
+  p.wing = clamp(p.wing + h * (p.gliding ? 2 : -3), 0, 1)
   p.grace = p.grounded ? 0.085 : Math.max(0, p.grace - h)
   if (p.buffer > 0 && p.grace > 0 && !p.climb && !p.swim) launch(p, input, env, floor)
   p.buffer = Math.max(0, p.buffer - h)
@@ -216,6 +253,11 @@ function integrate(p, input, env, h) {
     if (p.swim) {
       const pace = sprint ? 4.4 : 2.4
       drive(p, wx * pace, wz * pace, 3.6, 8, h)
+    } else if (p.gliding) {
+      p.heading += p.bank * h * 1.18
+      const v = damp(speed, 10 + 3 * (input.forward || 0), 2.2, h)
+      p.vx = sin(p.heading) * v
+      p.vz = -cos(p.heading) * v
     } else if (p.air) {
       // With no stick input retain momentum. Air steering has a small
       // acceleration budget so reversing doesn't flip the velocity instantly.
@@ -250,7 +292,7 @@ function integrate(p, input, env, h) {
   p.surfaceSpeed = p.grounded ? hypot(p.gait, (p.y - y) / h) : 0
   const moving = p.speed > 0.14
   const facing = moving ? atan2(p.vx, -p.vz) : hypot(wx, wz) > 0.05 ? atan2(wx, -wz) : p.heading
-  const turn = angleDelta(facing - p.heading)
+  const turn = p.gliding ? 0 : angleDelta(facing - p.heading)
   p.heading += turn * (1 - exp(-(p.air ? 7 : 16) * h))
   p.turn = damp(p.turn, clamp(turn, -0.86, 0.86) * clamp(p.speed / 5, 0, 1), 9, h)
   p.pull = damp(p.pull, clamp((p.speed - speed) / h, -22, 25), 10, h)

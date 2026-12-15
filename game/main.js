@@ -3,7 +3,9 @@ import { scene, camera, load, terrain, sky, uniforms } from '../src/world.js'
 import { plants, rocks } from '../src/plants.js'
 import { water } from '../src/water.js'
 import { landscape } from './terrain.js'
+import { atmosphere } from './atmosphere.js'
 import { makeHiker } from './hiker.js'
+import { makeGlider } from './glider.js'
 import { controls } from './controls.js'
 import { setupHud } from './hud.js'
 import { survey } from './trails.js'
@@ -41,20 +43,21 @@ async function play() {
   const cover = plants(true)
   const solids = []
   rocks(solids)
-  const sun = new T.DirectionalLight(0xffdeb4, 3.25)
-  sun.position.set(-0.95, 0.31, 0.15)
-  scene.add(sun, new T.HemisphereLight(0xd8ebff, 0x948268, 1.68))
+  const climate = atmosphere(compact)
   const hiker = makeHiker(scene)
   const castShadow = shadowPass(renderer, scene, hiker.avatar)
+  const wing = makeGlider(hiker.avatar)
   const game = controls(renderer.domElement, solids)
   const route = survey(scene)
-  const hud = await setupHud(game, route, asset)
+  const hud = await setupHud(game, route, asset, climate)
   const audio = soundscape()
   const { player } = game
   const clock = new T.Clock()
   let time = 0,
     frames = 0
   const previous = new T.Vector3(Infinity, Infinity, Infinity)
+  const lastLight = new T.Vector3()
+  const lastSun = new T.Vector3()
   function tick() {
     requestAnimationFrame(tick)
     const dt = Math.min(clock.getDelta(), 0.12)
@@ -79,13 +82,15 @@ async function play() {
     }
     time += dt
     uniforms.clockTime.value = time
+    const skyConditions = climate.update(time, dt)
     const steps = Math.ceil(dt / 0.025)
     for (let i = 0; i < steps; i++) game.step(dt / steps, time)
     game.follow()
     ground(player)
     cover()
     const step = hiker.pose({ ...player, speed: player.gait || 0 }, time, dt)
-    audio(player, time, false, step)
+    wing(player, time)
+    audio(player, time, false, step, skyConditions)
     const wake = Math.min(1, (player.gait || 0) / 3)
     uniforms.wake.value.set(
       player.x,
@@ -98,8 +103,13 @@ async function play() {
     if (collected) hud.announce(collected)
     hud.paint()
     const distance = previous.distanceTo(camera.position)
-    if (distance > 0.4 || (frames % 3 === 0 && distance > 0.01) || frames % 36 === 0) {
+    const lightingChanged =
+      lastLight.distanceToSquared(uniforms.lightTint.value) > 0.001 ||
+      lastSun.distanceToSquared(uniforms.sun.value) > 0.001
+    if (lightingChanged || distance > 0.4 || (frames % 3 === 0 && distance > 0.01) || frames % 36 === 0) {
       reflect()
+      lastLight.copy(uniforms.lightTint.value)
+      lastSun.copy(uniforms.sun.value)
       previous.copy(camera.position)
     }
     renderer.render(scene, camera)

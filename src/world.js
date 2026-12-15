@@ -3,7 +3,16 @@ import { clamp, lerp } from './core.js'
 
 export const scene = new T.Scene()
 export const camera = new T.PerspectiveCamera(53, innerWidth / innerHeight, 0.075, 6500)
-export const uniforms = { clockTime: { value: 0 }, mirrorPass: { value: 0 } }
+export const uniforms = {
+  clockTime: { value: 0 },
+  mirrorPass: { value: 0 },
+  sun: { value: new T.Vector3(-0.951, 0.309, 0) },
+  lightTint: { value: new T.Vector3(1, 1, 1) },
+  hazeColor: { value: new T.Vector3(0.65, 0.762, 0.861) },
+  skyState: { value: new T.Vector4(1, 0, 0, 0) },
+  mist: { value: 0 },
+  strike: { value: 0 },
+}
 export let forest, heightField
 const maps = {
   lightMapData: 'light.png',
@@ -54,18 +63,27 @@ export function height(x, z) {
 export const common = `
 uniform float clockTime,mirrorPass;
 uniform sampler2D lightMapData,skyMap,rockMap,grassMap,soilMap,sandMap,cragMap,waveMap,barkMap,firMap,sedgeMap;
-const vec3 sun=vec3(-.95106,.30902,0.);
+uniform vec3 sun,lightTint,hazeColor;
+uniform vec4 skyState; // daylight, sunset, clouds, lightning
+uniform float mist, strike;
+vec3 lightDirection(){return sun.y < 0. ? -sun : sun;}
+float fogAmount(float dist,float altitude){
+  return 1.-exp(-mist*dist*(.58+.56*exp(-max(altitude,0.)*.017)));
+}
 vec3 land(vec2 p){return texture2D(lightMapData,vec2(.5)+vec2(p.x,-p.y)/2049.).rgb;}
 vec3 air(vec3 col,vec3 p){
   vec3 ray=p-cameraPosition;
   float dist=length(ray);
   float glow=pow(max(dot(ray/dist,sun),0.),4.);
   float density=.00124*(1.+.75*glow)*(.68+.65*exp(-max(0.,p.y)*.011));
-  vec3 haze=mix(vec3(.65,.762,.861),vec3(1.,.856,.691),glow);
-  return mix(col,haze,1.-exp(-density*dist));
+  vec3 haze=mix(hazeColor,vec3(1.,.856,.691)*lightTint,glow*skyState.x*(1.-skyState.z));
+  vec3 lit=mix(col*lightTint,haze,1.-exp(-density*dist));
+  return mix(lit,hazeColor,fogAmount(dist,p.y));
 }
 vec3 daylight(vec3 n,float s){
-  return vec3(.39,.465,.56)*(.8+.2*n.y)+vec3(1.04,.849,.613)*sqrt(max(0.,dot(n,sun)))*s;
+  float beam=sqrt(max(0.,dot(n,lightDirection())))*s*smoothstep(0.,.13,abs(sun.y));
+  vec3 clear=vec3(.39,.465,.56)*(.8+.2*n.y)+vec3(1.04,.849,.613)*beam;
+  return mix(clear,vec3(.68,.74,.81)*(.7+.3*n.y),skyState.z*.85);
 }
 `
 export function shader(vs, fs, extra = {}) {
@@ -181,13 +199,47 @@ export function sky() {
     }`,
       `
     varying vec3 dir;
+    float hash(vec2 p){
+      vec3 q=fract(p.xyx*vec3(.1031,.1030,.0973));
+      q+=dot(q,q.yzx+33.33);
+      return fract((q.x+q.y)*q.z);
+    }
+    float stars(vec3 d){
+      vec2 p=d.xz/(1.+d.y)*240.;
+      float seed=hash(floor(p));
+      float radius=.055+.115*hash(floor(p)+17.);
+      return step(.982,seed)*(1.-smoothstep(.01,radius,length(fract(p)-.5)));
+    }
     void main(){
       vec3 d=normalize(dir);
-      float y=asin(max(d.y,0.));
+      float y=asin(clamp(d.y,0.,1.));
       float az=atan(d.z,-d.x)/6.283185;
-      vec3 c=textureLod(skyMap,vec2(.612+az+.00005*clockTime,smoothstep(0.,.55,y)*(-.12)+y*.71+.006),0.).rgb;
+      float day=skyState.x, dusk=skyState.y, cloud=skyState.z;
+      vec2 uvSky=vec2(fract(.612+az+.00005*clockTime),smoothstep(0.,.55,y)*(-.12)+y*.71+.006);
+      vec3 photo=textureLod(skyMap,uvSky,0.).rgb;
+      vec3 night=mix(vec3(.105,.17,.295),vec3(.012,.026,.084),smoothstep(0.,1.,y));
+      night+=photo*.078+stars(d)*smoothstep(.02,.25,y)*.92;
+      float moon=length(d+sun);
+      night+=vec3(.76,.875,1.)*(1.-smoothstep(.022,.024,moon)+.24*exp(-moon*12.));
+      vec3 c=mix(night,photo,day);
       float halo=max(0.,dot(d,sun));
-      c+=vec3(1.,.8,.52)*(.21*pow(halo,20.)+.52*pow(halo,490.)+pow(halo,8000.));
+      vec3 sunset=mix(vec3(1.,.48,.23),vec3(.26,.247,.45),smoothstep(0.,.61,y));
+      c=mix(c,sunset*(.56+.57*photo),dusk*(.68+.28*halo));
+      c+=vec3(1.,.79,.49)*(.21*pow(halo,20.)+.52*pow(halo,490.)+pow(halo,8000.))*day;
+      vec3 clouds=(.23+photo*.62)*vec3(.84,.92,1.)*lightTint;
+      c=mix(c,clouds,cloud);
+      c=mix(c,hazeColor,exp(-y*mix(17.,2.,clamp(mist*50.,0.,1.))));
+      if(skyState.w>0.){
+        float x=atan(d.z,-d.x)-strike;
+        x=atan(sin(x),cos(x));
+        float bend=.022*sin(35.*y)+.01*sin(91.*y)+.004*sin(232.*y);
+        float bolt=abs(x+bend-.14*y);
+        float fork=abs(x-bend*.7+.46*(y-.34)-.05);
+        float branch=(1.-smoothstep(.0005,.0025,fork))*smoothstep(.13,.32,y)*step(y,.34);
+        float core=(1.-smoothstep(.001,.004,bolt))*(1.-smoothstep(.5,.68,y));
+        c+=vec3(.68,.79,1.)*skyState.w*(.09+.25*exp(-abs(x)*5.)+
+          .28*exp(-bolt*70.)+1.8*core+.85*branch);
+      }
       gl_FragColor=vec4(c,1.);
     }`,
       { side: T.BackSide, depthWrite: false },

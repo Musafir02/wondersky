@@ -21,7 +21,7 @@ try {
       response,
       body: source
         .replace('clock.getDelta()', '0.01666666667')
-        .replace(/const clock\s*=/, 'window.test={game,route,hud,hiker,camera};const clock='),
+        .replace(/const clock\s*=/, 'window.test={game,route,hud,hiker,camera,climate,uniforms};const clock='),
     })
   })
   await page.addInitScript(() => {
@@ -149,6 +149,46 @@ try {
   assert.ok(motion.tap > 0.63 && motion.tap < 0.72 && motion.held > 1.15)
   assert.ok(motion.slowestSprint > 6 && motion.mantle > 0.94)
   assert.ok(motion.swimming && motion.up > 0.2 && motion.down < -1 && motion.eye > 0.3)
+  // Simulate a full day, recording the automatic forecast and lightning delay.
+  const cycle = await page.evaluate(() => {
+    const { climate, uniforms } = test
+    let night = false, noon = false, rain = false, snow = false, fog = false
+    let strike, thunder
+    for (let i = 1; i <= 7200; i++) {
+      const t = i / 10
+      const state = climate.update(t, 0.1)
+      night ||= uniforms.skyState.value.x === 0
+      noon ||= uniforms.skyState.value.x === 1
+      rain ||= state.rain > 0.5
+      snow ||= state.snow > 0.9
+      fog ||= state.mist > 0.02
+      if (state.flash) strike ??= t
+      if (state.thunder) thunder ??= t
+    }
+    climate.showTime()
+    return { night, noon, rain, snow, fog, strike, thunder, hour: Number(document.querySelector('#hour').value) }
+  })
+  assert.ok(cycle.night && cycle.noon && cycle.rain && cycle.snow && cycle.fog)
+  assert.ok(cycle.thunder > cycle.strike && cycle.thunder - cycle.strike < 2.5)
+  assert.ok(Math.abs(cycle.hour - 16.75) < 0.1)
+  await page.click('#pause')
+  await page.selectOption('#weather', 'clear')
+  await page.locator('#hour').fill('17.3')
+  await page.click('#resume')
+  await page.evaluate(() => {
+    test.climate.update(5, 3)
+    test.game.travel(4)
+  })
+  await page.keyboard.press('g')
+  const gliding = await capture('glide', 110)
+  assert.ok(gliding.gliding && gliding.lift > 8)
+  await page.keyboard.down('a')
+  const turn = await capture('bank', 32)
+  await page.keyboard.up('a')
+  assert.ok(turn.heading < gliding.heading && turn.bank < -0.8)
+  await page.keyboard.press('g')
+  assert.equal(await page.evaluate(() => test.game.player.gliding), false)
+  await page.evaluate(() => test.game.travel(0))
   await page.setViewportSize({ width: 393, height: 852 })
   await page.evaluate(
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
@@ -176,6 +216,24 @@ try {
   await touch('touchStart', run)
   await touch('touchEnd')
   assert.equal(await page.locator('#sprint').getAttribute('aria-pressed'), 'false')
+  await page.click('#map')
+  await page.locator('#locations button').nth(4).click()
+  await page.click('#travel')
+  await view()
+  async function glideTouch() {
+    const rect = await page.locator('#glide').boundingBox()
+    await touch('touchStart', { id: 2, x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 })
+    await touch('touchEnd')
+  }
+  await glideTouch()
+  const flight = await capture('phone-glide', 135)
+  assert.ok(flight.gliding && flight.wing === 1)
+  await touch('touchStart', { id: 1, x: stick.x + stick.width - 5, y: stick.y + stick.height / 2 })
+  const bank = await capture('phone-turn', 30)
+  assert.ok(bank.heading > flight.heading && bank.bank > 0.8)
+  await touch('touchEnd')
+  await glideTouch()
+  assert.equal(await page.evaluate(() => test.game.player.gliding), false)
   await page.evaluate(() => {
     test.game.travel(0)
     document.getElementById('pause').click()

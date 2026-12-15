@@ -3,6 +3,7 @@ export function soundscape() {
     master,
     air,
     water,
+    shower,
     noise,
     stepAt = 0,
     lastStep = 0,
@@ -29,8 +30,9 @@ export function soundscape() {
     for (let i = 0; i < a.length; i++) a[i] = 2 * Math.random() - 1
     air = sound('lowpass', 540, 0.11)
     water = sound('bandpass', 890, 0.032)
+    shower = sound('highpass', 1800, 0)
     skid = sound('bandpass', 680, 0)
-    for (const layer of [air, water, skid]) {
+    for (const layer of [air, water, skid, shower]) {
       layer.node.loop = true
       layer.node.start()
     }
@@ -43,16 +45,26 @@ export function soundscape() {
     button.classList.toggle('on', play)
     button.setAttribute('aria-label', play ? 'Mute sound' : 'Turn sound on')
   }
-  return (player, time, paused, step) => {
+  return (player, time, paused, step, weather) => {
     if (context?.state !== 'running') return
     const now = context.currentTime
     master.gain.setTargetAtTime(paused ? 0 : 1, now, 0.08)
-    air.filter.frequency.value = 470 + 175 * Math.sin(time * 0.69)
+    air.filter.frequency.value = 470 + 175 * Math.sin(time * 0.69) + player.wing * player.speed * 55
     const river = Math.abs(player.x - 25 * Math.sin(player.z / 65) - 7 * Math.sin(player.z / 22))
     water.level.value =
       0.13 * Math.max(0, Math.min(1, (51 - river) / 42, (270 + player.z) / 25), player.z > 210 ? 0.86 : 0)
     skid.level.setTargetAtTime(player.sliding && player.grounded ? 0.018 * player.speed : 0, now, 0.035)
     if (paused) return
+    shower.level.setTargetAtTime(weather.rain * 0.09, now, 0.09)
+    air.level.setTargetAtTime(0.11 + 0.14 * weather.cloud + 0.18 * player.wing, now, 0.18)
+    if (weather.thunder) {
+      const thunder = sound('lowpass', 185, 0.01)
+      thunder.node.start(now)
+      thunder.level.exponentialRampToValueAtTime(1.25, now + 0.09)
+      thunder.level.exponentialRampToValueAtTime(0.001, now + 4)
+      thunder.filter.frequency.exponentialRampToValueAtTime(48, now + 3)
+      thunder.node.stop(now + 4)
+    }
     const landed = airborne && (player.grounded || player.swim)
     airborne = player.air
     const contact = step !== lastStep

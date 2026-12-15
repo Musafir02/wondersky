@@ -2,7 +2,7 @@ import * as T from 'three'
 import { forest, height, camera } from '../src/world.js'
 import { clamp } from '../src/core.js'
 import { trails } from './trails.js'
-import { createMotion, resetBody, stepMotion, startSlide } from './physics.js'
+import { createMotion, resetBody, stepMotion, startSlide, canGlide, toggleGlider } from './physics.js'
 
 const byId = (id) => document.getElementById(id)
 export function controls(canvas, obstacles) {
@@ -68,6 +68,14 @@ export function controls(canvas, obstacles) {
   }
   stick.onlostpointercapture = center
   const jumpButton = byId('jump')
+  const glide = byId('glide')
+  const deploy = () => toggleGlider(player, yaw, height)
+  glide.onpointerdown = (e) => {
+    if (e.button === 0) deploy()
+  }
+  glide.onclick = (e) => {
+    if (e.detail === 0) deploy()
+  }
   jumpButton.onpointerdown = jump
   jumpButton.onpointerup = jumpButton.onpointercancel = jumpButton.onpointerleave = release
   const sprintButton = byId('sprint')
@@ -116,6 +124,7 @@ export function controls(canvas, obstacles) {
   }
   window.addEventListener('keydown', (e) => {
     if (byId('panel').open || e.ctrlKey || e.metaKey || e.altKey) return
+    if (e.code === 'KeyG' && !e.repeat) deploy()
     if (e.code === 'Space') {
       if (document.activeElement?.tagName === 'BUTTON') document.activeElement.blur()
       e.preventDefault()
@@ -163,8 +172,6 @@ export function controls(canvas, obstacles) {
     '<svg viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><path d="m7 9 5 8 4-5 5 5M2 16l5-7 7 1M2 21h19"/></svg>'
   button.style.cssText = 'bottom:calc(var(--bottom) + 99px);height:48px;width:48px'
   byId('hud').append(button)
-  const help = byId('controls')
-  help.insertAdjacentHTML('beforeend', '<span><kbd>C</kbd> Slide</span>')
   function resetMotion() {
     cameraHeight = undefined
     zoom = drop = climbFraming = 0
@@ -193,7 +200,7 @@ export function controls(canvas, obstacles) {
       crouch()
   })
   function jump() {
-    if (player.swim || player.climb) return
+    if (player.swim || player.climb || player.gliding) return
     player.buffer = 0.16
     spaceHeld = true
     holdTimer = 0.05
@@ -211,28 +218,40 @@ export function controls(canvas, obstacles) {
     const raw = Math.hypot(side, forward)
     const amount = Math.min(1, raw)
     const fast = run || keys.has('ShiftLeft') || keys.has('ShiftRight')
-    const sprint = fast && !p.low && !p.sliding && !p.climb && amount > 0.25
+    const sprint = fast && !p.low && !p.sliding && !p.climb && !p.gliding && amount > 0.25
     const scale = raw > 1e-6 ? (sprint ? 1 : amount) / raw : 0
     const cmd = {
       wx: (Math.cos(yaw) * side + Math.sin(yaw) * forward) * scale,
       wz: (Math.sin(yaw) * side - Math.cos(yaw) * forward) * scale,
       sprint,
+      steer: clamp(side, -1, 1),
+      forward: clamp(forward, -1, 1),
       hold: spaceHeld || holdTimer > 0,
     }
     holdTimer = Math.max(0, holdTimer - dt)
+    const heading = p.heading
+    const flying = p.gliding
     stepMotion(p, cmd, env, dt)
+    if (flying) yaw += p.heading - heading
     p.boost = damp(p.boost, sprint && p.speed > 4 ? 1 : 0, 7)
     p.slide = damp(p.slide, p.sliding ? 1 : 0, 19)
     p.duck = damp(p.duck, p.low ? 1 : 0, 15)
     p.impact = p.land
     drop = 0.42 * p.slide + 0.25 * p.duck + 0.07 * p.land
-    const desired = p.swim ? Math.max(0.33, p.y + 0.65) : Math.max(0.33, p.y + 1.04 - drop)
+    const desired = Math.max(0.33, p.y + (p.swim ? 0.65 : 1.04 - drop + 1.3 * p.wing))
     cameraHeight = cameraHeight === undefined ? desired : damp(cameraHeight, desired, p.air ? 7 : 15)
     cameraHeight = clamp(cameraHeight, desired - 0.44, desired + 0.44)
     climbFraming = damp(climbFraming, p.scramble, 6, dt)
     zoom = 6 * p.boost + 4 * p.slide
   }
   function motionCamera() {
+    const available = player.gliding || canGlide(player, yaw, height)
+    if (glide.hidden === available) glide.hidden = !available
+    if (glide.classList.contains('active') !== player.gliding) {
+      byId('hud').classList.toggle('flying', player.gliding)
+      glide.classList.toggle('active', player.gliding)
+      glide.querySelector('span').textContent = player.gliding ? 'Fold' : 'Glide'
+    }
     button.classList.toggle('active', player.low || player.sliding)
     baseFov = (camera.aspect < 0.95 ? 63 : 54) + zoom
     if (Math.abs(camera.fov - baseFov) > 0.025) {
@@ -243,16 +262,19 @@ export function controls(canvas, obstacles) {
   function follow() {
     motionCamera()
     const portrait = innerWidth / innerHeight < 0.95
-    const range = portrait ? 4.05 : 4.12
+    const wing = T.MathUtils.smoothstep(player.wing, 0, 1)
+    const range = T.MathUtils.lerp(portrait ? 4.05 : 4.12, Math.max(9, 8.35 / camera.aspect), wing)
     const pivot = cameraHeight ?? player.y + 1.04
     const inWater = player.swim || player.y < 0
     const depth = player.swim ? 1 : clamp(-player.y / 0.8, 0, 1)
     const orbit = pitch + Math.min(0, pitch) * 0.5 * depth
-    const rise = 0.75 - Math.sin(orbit) * range
+    const rise = 0.75 + wing * 1.6 - Math.sin(orbit) * range
     const back = range * Math.cos(orbit)
     const x = -Math.sin(yaw) * back,
       z = Math.cos(yaw) * back
-    const offset = portrait ? 0.1 : 0.53
+    // In a narrow view, follow the canopy as it banks to keep both tips in frame.
+    const lateral = Math.cos(yaw - player.heading) * player.bank * 0.96
+    const offset = T.MathUtils.lerp(portrait ? 0.1 : 0.53, portrait ? lateral : 0, wing)
     // A submerged body needs less clearance along the camera boom.
     // Keep the lens above the waves and let the view tilt up at the waterline.
     const clearance = Math.max(0.2, 0.78 - drop)
@@ -272,7 +294,7 @@ export function controls(canvas, obstacles) {
       pivot + high,
       player.z + z + Math.sin(yaw) * offset,
     )
-    const tilt = 0.155 * (1 - climbFraming) + Math.atan2(waterLift * 0.5, back)
+    const tilt = 0.155 * (1 - climbFraming) * (1 - wing) + Math.atan2(waterLift * 0.5, back)
     camera.rotation.set(tilt - Math.atan2(high, back), -yaw, 0, 'YXZ')
     camera.updateMatrixWorld()
   }

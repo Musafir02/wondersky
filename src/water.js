@@ -61,12 +61,12 @@ export function water(renderer, game = false) {
       vec2 st=screen.xy/screen.w*vec2(.5,-.5)+.5;
       vec2 offset=slope*vec2(.28,.39)*smoothstep(0.,.083,depth);
       vec3 refl=texture2D(reflection,clamp(st+offset,.002,.998)).rgb;
-      refl=max(refl,vec3(.065,.145,.17));
-      refl=mix(refl,vec3(.44,.61,.71)+swell.z*.24,sea*.31);
-      float glint=pow(max(0.,dot(reflect(-V,N),sun)),1170.);
+      refl=max(refl,vec3(.065,.145,.17)*lightTint);
+      refl=mix(refl,(vec3(.44,.61,.71)+swell.z*.24)*lightTint,sea*.31);
+      float glint=pow(max(0.,dot(reflect(-V,N),lightDirection())),1170.)*(1.-skyState.z);
       vec3 body=mix(vec3(.17,.38,.365),vec3(.047,.203,.26),smoothstep(.05,.64,depth));
       body*=.82+.22*land(q).r+.24*swell.z;
-      vec3 result=mix(body,refl,.22+.72*fres)+glint*vec3(1.,.93,.68);
+      vec3 result=mix(body*lightTint,refl,.22+.72*fres)+glint*lightTint*vec3(1.,.93,.68);
       float line=depth+.12*swell.z+.06*a.x+.03*sin(clockTime*1.75+p.x*.4);
       float foam=1.-smoothstep(.012,.108,line);
       foam+=.64*sea*smoothstep(.51,.78,a.x+b.y+swell.x)*smoothstep(.59,.02,depth);
@@ -74,8 +74,9 @@ export function water(renderer, game = false) {
         foam+=rings;
       #endif
       foam=clamp(foam,0.,1.);
-      result=mix(result,vec3(.79,.84,.82),foam*(.055+.87*sea));
-      result=mix(result,vec3(.57,.685,.755),smoothstep(160.,2100.,distance(cameraPosition,p)));
+      result=mix(result,vec3(.79,.84,.82)*lightTint,foam*(.055+.87*sea));
+      float dist=distance(cameraPosition,p);
+      result=mix(result,hazeColor,max(fogAmount(dist,0.),smoothstep(160.,2100.,dist)));
       gl_FragColor=vec4(result,mix(.55,1.,smoothstep(0.,.117,depth)));
     }`,
     { transparent: true, defines: game ? { HIKER: 1 } : {} },

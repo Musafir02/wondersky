@@ -15,11 +15,18 @@ Open the standalone `Wondersky-Game.html` or extract the play ZIP and open `inde
 | Slide when running, crouch when slow | C or Ctrl | Sliding figure |
 | Climb a steep hill | Hold a movement key uphill | Push the stick uphill |
 | Climb a short ledge | Move toward it and press Space | Move toward it and tap jump |
+| Launch or fold the paraglider | G | Glide or Fold |
+| Steer in flight | A / D to bank, W / S to speed up or slow down | Left stick |
+| Set time and weather | Esc, then Time and Weather | Pause, then Time and Weather |
 | Change outfit | Esc and switch character | Pause and switch character |
 | Swim | Walk into deep water | Walk into deep water |
 | Trail map | M or click the objective | Map icon or objective |
-| Wind, waves and footsteps | V | Speaker icon |
+| Wind, waves, footsteps and storms | V | Speaker icon |
 | Pause or resume | Esc | Pause or close button |
+
+**First flight.** Open the map, select Icefall Pass and choose **Go to trailhead**. Face downhill and use **Glide**. The same prompt appears at steep drops and during high falls elsewhere in the valley. Release the stick to glide straight. You can look around independently while flying. The wing folds on landing or water entry. Folding early puts you in free fall. You can reopen with enough height left.
+
+**Sky and weather.** A day takes 12 minutes of unpaused play. The clock starts at 16:45. The pause menu lets you skip ahead or back and choose clear skies, rain, a thunderstorm, snow or fog. The clock keeps moving after you resume. Select **Automatic** to return to changing conditions. These choices last until you reload.
 
 On level ground, sprint reaches 7 m/s in about a third of a second. Allow about 1.76 m to stop from full speed. Tap jump for a 0.68 m hop. Hold it for about 1.19 m from standing or 1.50 m while sprinting. Your approach speed carries into a jump, with limited midair steering. Landing costs some speed.
 
@@ -46,7 +53,7 @@ Run `npm test` for the physics checks, including 400 seeded runs on the actual t
 
 To test the routes with the dev server running, run `node tools/routes.mjs`. This drives the character to each goal, verifies the saved result, checks jumping and swimming, and captures six trailheads under `checks/game/`. Set `CHROMIUM` to your Chromium executable if it is outside `/usr/bin/chromium`.
 
-Run `node tools/motion.mjs` against the dev server for the two outfits, tap and hold jumps, slide-jump, sustained sprinting and a terrain mantle. Run `node tools/character.mjs` for eleven pose and detail captures in `checks/character/`. Run `node tools/model-test.mjs` for a generated GLB joint test. After building the offline game, run `node tools/offline-test.mjs` for touch and save checks in Chromium with external requests disabled.
+Run `node tools/motion.mjs` against the dev server for the two outfits, jumps, slides, sustained sprinting, a terrain mantle, a full day of weather and keyboard and touch paragliding. Run `node tools/character.mjs` for eleven pose and detail captures in `checks/character/`. Run `node tools/model-test.mjs` for a generated GLB joint test. After building the offline game, run `node tools/offline-test.mjs` for touch and save checks in Chromium with external requests disabled.
 
 ## Inside the game
 

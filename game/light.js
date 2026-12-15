@@ -13,7 +13,10 @@ export function shadowPass(renderer, scene, avatar) {
   uniforms.hikerLight = { value: matrix }
   uniforms.hikerDepth = { value: map.depthTexture }
   return function draw(p) {
-    light.position.set(p.x - 5.706, p.y + 2.65, p.z)
+    light.position.copy(uniforms.sun.value).multiplyScalar(uniforms.sun.value.y < 0 ? -6 : 6)
+    light.position.x += p.x
+    light.position.y += p.y + 0.8
+    light.position.z += p.z
     light.lookAt(p.x, p.y + 0.8, p.z)
     scene.overrideMaterial = depth
     renderer.setRenderTarget(map)

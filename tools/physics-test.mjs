@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { createMotion, startSlide, stepMotion } from '../game/physics.js'
+import { createMotion, resetBody, startSlide, stepMotion, toggleGlider } from '../game/physics.js'
 import { mulberry32 } from '../src/core.js'
 
 const idle = { wx: 0, wz: 0, sprint: false, hold: false }
@@ -201,6 +201,39 @@ for (const fps of [24, 60, 120]) {
   check('mantle blend', p.hang, 0.97, 1)
   run(p, idle, terrain, 0.5)
   assert.ok(!p.climb && p.grounded && p.y > 259)
+}
+// Face downhill at Icefall Pass. A free glide should clear the shoulder.
+for (const fps of [24, 60, 120]) {
+  const p = spawn(terrain, 483, -631)
+  toggleGlider(p, -0.94, terrain.height)
+  run(p, idle, terrain, 6, (q) => assert.ok(q.gliding && q.air), fps)
+  check('glide clearance at ' + fps + ' fps', p.lift, 12, 26)
+  assert.equal(p.wing, 1)
+  run(p, { ...idle, steer: 1, forward: 1 }, terrain, 0.5)
+  assert.ok(p.heading > -0.7 && p.bank > 0 && p.speed > 11)
+  toggleGlider(p, p.heading, terrain.height)
+  run(p, idle, terrain, 0.4)
+  assert.ok(!p.gliding && p.vy < -7 && p.wing === 0)
+  toggleGlider(p, p.heading, terrain.height)
+  assert.ok(p.gliding && p.vy <= 0)
+  resetBody(p)
+  assert.ok(!p.gliding && p.wing === 0 && p.bank === 0)
+}
+{
+  const plateau = open(() => 45)
+  const p = spawn(plateau)
+  toggleGlider(p, 0, plateau.height)
+  assert.ok(!p.gliding && p.grounded, 'launched on flat ground')
+  for (const bottom of [2, -4]) {
+    const cliff = open((x, z) => z < -1 ? bottom : 14)
+    const q = spawn(cliff)
+    toggleGlider(q, 0, cliff.height)
+    run(q, idle, cliff, 3)
+    assert.ok(q.gliding && q.z < -29)
+    run(q, idle, cliff, 8)
+    assert.ok(!q.gliding && !q.air && q.wing === 0)
+    assert.ok(bottom < 0 ? q.swim : q.grounded)
+  }
 }
 const random = mulberry32(325)
 let peak = 0

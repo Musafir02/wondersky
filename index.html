@@ -56,16 +56,28 @@
       <div id="marker"><span id="distance"></span><i></i></div>
       <div id="toast" role="status"></div>
       <div id="controls">
-        <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</span><span><kbd>Shift</kbd> Run</span
-        ><span><kbd>Space</kbd> Jump</span
-        ><span class="look"
+        <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</span>
+        <span><kbd>Shift</kbd> Run</span>
+        <span><kbd>Space</kbd> Jump</span>
+        <span class="flight"><kbd>A</kbd><kbd>D</kbd> Steer</span>
+        <span class="flight"><kbd>W</kbd> Faster</span>
+        <span class="flight"><kbd>S</kbd> Slower</span>
+        <span class="look"
           ><svg viewBox="0 0 24 24">
             <rect x="5" y="2" width="14" height="20" rx="7" />
             <path d="M12 2v7" /></svg
           ><span id="lookHint">Click to look</span></span
         >
+        <span><kbd>C</kbd> Slide</span>
       </div>
       <div id="stick"><b></b></div>
+      <button id="glide" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M2 11C2 1 22 1 22 11Q12 6 2 11ZM3 11l7 7m11-7-7 7M8 9l3 8m5-8-3 8"/>
+          <circle cx="12" cy="19" r="2"/>
+        </svg>
+        <kbd>G</kbd> <span>Glide</span>
+      </button>
       <button id="sprint" class="touch" aria-label="Toggle sprint" aria-pressed="false">
         <svg viewBox="0 0 24 24">
           <circle cx="17" cy="4" r="2" />
@@ -81,6 +93,21 @@
       <section id="pauseView">
         <small>WONDERSKY</small>
         <h1 id="pauseTitle">Paused</h1>
+        <div id="conditions">
+          <label>Time <output id="timeLabel" for="hour"></output>
+            <input id="hour" type="range" min="0" max="23.99" step="0.01" />
+          </label>
+          <label>Weather
+            <select id="weather">
+              <option value="auto">Automatic</option>
+              <option value="clear">Clear</option>
+              <option value="rain">Rain</option>
+              <option value="storm">Thunderstorm</option>
+              <option value="snow">Snowfall</option>
+              <option value="fog">Fog</option>
+            </select>
+          </label>
+        </div>
         <p id="help"></p>
         <button id="resume" class="primary">Continue exploring</button>
         <button id="outfit">Switch to hiker</button>

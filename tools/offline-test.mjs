@@ -75,7 +75,12 @@ try {
       joystick: document.querySelector('#stick b').style.transform,
     })),
   )
-  for (let i = 0; i < 3; i++) await page.evaluate(() => draw())
+  // The offline build uses real elapsed time. Leave enough time between
+  // manual frames for the runner to accelerate even on a fast renderer.
+  for (let i = 0; i < 4; i++) {
+    await page.waitForTimeout(95)
+    await page.evaluate(() => draw())
+  }
   await release()
   await shot('offrun')
   console.log('after touch', await page.locator('#distance').textContent())
