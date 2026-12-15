@@ -31,7 +31,6 @@ const maps = {
   waveMap: 'ripples.png',
   barkMap: 'bark_willow.jpg',
   firMap: 'fir.png',
-  sedgeMap: 'sedge.png',
 }
 export async function load(asset = (name) => '/maps/' + name) {
   let loaded = 0
@@ -42,9 +41,9 @@ export async function load(asset = (name) => '/maps/' + name) {
     data('pines'),
     ...Object.entries(maps).map(async ([key, file]) => {
       const map = await loader.loadAsync(asset(file))
-      if (!['firMap', 'sedgeMap', 'lightMapData'].includes(key)) map.wrapS = T.RepeatWrapping
-      if (!['firMap', 'sedgeMap', 'lightMapData', 'skyMap'].includes(key)) map.wrapT = T.RepeatWrapping
-      map.anisotropy = key === 'firMap' || key === 'sedgeMap' ? 1 : 2
+      if (!['firMap', 'lightMapData'].includes(key)) map.wrapS = T.RepeatWrapping
+      if (!['firMap', 'lightMapData', 'skyMap'].includes(key)) map.wrapT = T.RepeatWrapping
+      map.anisotropy = key === 'firMap' ? 1 : 2
       uniforms[key] = { value: map }
       document.querySelector('progress').value = ++loaded / Object.keys(maps).length
     }),
@@ -110,7 +109,7 @@ float sunshine(vec3 p){
 `
 export const common = `
 uniform float clockTime,mirrorPass;
-uniform sampler2D lightMapData,skyMap,rockMap,grassMap,soilMap,sandMap,cragMap,waveMap,barkMap,firMap,sedgeMap;
+uniform sampler2D lightMapData,skyMap,rockMap,grassMap,soilMap,sandMap,cragMap,waveMap,barkMap,firMap;
 uniform vec3 sun,lightTint,hazeColor;
 uniform vec4 skyState; // daylight, sunset, clouds, lightning
 uniform float mist, strike, lowSun;
@@ -129,7 +128,7 @@ vec3 land(vec2 p){
   mask.rg=mix(mask.rg,vec2(.91,.04),east);
   return mask;
 }
-vec3 air(vec3 col,vec3 p){
+vec4 atmosphereAt(vec3 p){
   vec3 ray=p-cameraPosition;
   float dist=length(ray);
   float glow=pow(max(dot(ray/dist,sun),0.),4.);
@@ -138,8 +137,13 @@ vec3 air(vec3 col,vec3 p){
   float density=.00116*(1.+.64*glow)*(.68+.65*exp(-max(0.,p.y)*.011));
   density+=.00034*ridge*skyState.x;
   vec3 haze=mix(hazeColor,vec3(1.,.856,.691)*lightTint,glow*skyState.x*(1.-skyState.z));
-  vec3 lit=mix(col*lightTint,haze,1.-exp(-density*max(0.,dist-12.)));
-  return mix(lit,hazeColor,fogAmount(dist,p.y));
+  float transmission=exp(-density*max(0.,dist-12.));
+  float fog=fogAmount(dist,p.y);
+  return vec4(mix(haze*(1.-transmission),hazeColor,fog),transmission*(1.-fog));
+}
+vec3 air(vec3 col,vec3 p){
+  vec4 atmosphere=atmosphereAt(p);
+  return col*lightTint*atmosphere.w+atmosphere.rgb;
 }
 vec3 daylight(vec3 n,float s){
   float beam=sqrt(max(0.,dot(n,lightDirection())))*s*smoothstep(0.,.13,abs(sun.y));
@@ -190,6 +194,16 @@ vec3 shadeGround(vec3 color, vec3 point, vec3 normal, float relief, float roughn
   return color*daylight(bumped,exposure)+vec3(1.,.91,.78)*highlight*gloss*gloss*direct*detail*.56;
 }
 `
+export const meadowColor = `
+uniform sampler2D fieldGrain;
+vec3 meadowTint(vec2 q,float warmth){
+  float dry=.5+.27*sin(q.x*.16+q.y*.09)+.23*cos(q.y*.18-q.x*.07);
+  float variation=textureLod(fieldGrain,q*.00037,0.).r;
+  float sunlit=smoothstep(.24,.95,dry*.42+warmth*.35+variation*.31);
+  return mix(vec3(.272,.428,.157),vec3(.63,.568,.256),sunlit);
+}
+`
+
 export function terrain(build) {
   const mat = shader(
     `
@@ -197,10 +211,16 @@ export function terrain(build) {
     #ifdef PLAYER
       attribute float bankMoisture;
       varying float dampness;
+      uniform sampler2D canopyMap;
+      varying vec2 canopy;
     #endif
     void main(){
       #ifdef PLAYER
         dampness=bankMoisture;
+        vec2 treeUV=position.xz/2048.+.5;
+        vec2 shadow=lightDirection().xz*(3.8/2048.);
+        canopy.x=texture2D(canopyMap,treeUV).r;
+        canopy.y=texture2D(canopyMap,treeUV+shadow).r;
       #endif
       p=position;
       n=normal;
@@ -209,8 +229,10 @@ export function terrain(build) {
     `
     varying vec3 p,n;
     uniform sampler2D paths,alpinePaths;
+    ${meadowColor}
     #ifdef PLAYER
       varying float dampness;
+      varying vec2 canopy;
       uniform sampler2D contactMap;
       uniform vec3 contactUV;
     #endif
@@ -275,8 +297,18 @@ export function terrain(build) {
         snow*=1.-lawn;
         float area=1.-smoothstep(.85,1.,length((q-vec2(-306.,-24.))/vec2(116.,96.)));
         float village=1.-smoothstep(.6,1.,length((q-vec2(-36.,52.))/vec2(95.,88.)));
-        base*=mix(vec3(1.),vec3(1.05,1.28,.86),max(area,village)*(1.-cliff));
+        base*=mix(vec3(1.),vec3(.96,1.13,.89),max(area,village)*(1.-cliff));
         wet=smoothstep(.02,.86,dampness*(.74+.34*earth.g+.26*grain));
+        float cover=max(1.-cliff,lawn)*(1.-trail)*(1.-wet);
+        float viewRange=distance(cameraPosition,p);
+        float fibre=texture2D(fieldGrain,q*vec2(.076,.047),-.65).r;
+        float tips=textureLod(fieldGrain,q*.013,smoothstep(32.,165.,viewRange)*1.8).r;
+        float rootShade=mix(.72,1.,smoothstep(4.,21.,viewRange));
+        vec3 field=meadowTint(q,m.b)*rootShade*(.25+.52*grain+.49*fibre+.52*tips);
+        base=mix(base,field,cover*(1.-.55*m.g)*.94);
+        base=mix(base,earth*vec3(.71,.66,.54),canopy.x*cover*.76);
+        m.r*=1.-(.24*canopy.x+.54*canopy.y);
+        base*=1.-.22*canopy.x;
         m.r*=sunshine(p+N*.17)*(1.-shade(p));
       #endif
       float beach=(1.-smoothstep(.27,1.25,p.y+.8*(grain-.45)))*(1.-steep);

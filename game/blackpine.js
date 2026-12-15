@@ -80,8 +80,13 @@ export function plantBlackpine(planted, height, clear) {
       const h = height(a,b)
       if (h < 1 || h > 88 || clear(a,b) || random() < .2) continue
       const gap = b > 107 && a > 315 && a < 393
-      const size = (gap ? 3 : 10) + random()*(gap ? 4 : 17)
-      planted.push(a,b,size,random())
+      const age = random()
+      const seed = random()
+      const grove = Math.sin(a * .084 + Math.sin(b * .12)) * Math.cos(b * .096 - a * .035)
+      if (grove < -.54 && seed < (-.54 - grove) * 2.5) continue
+      const mature = 10 + 13 * age + 4 * grove
+      const size = gap ? 3 + age * 4 : mature * (grove < -.24 ? .68 : 1)
+      planted.push(a, b, size, seed)
     }
   }
   for (const [x,z,r] of islets) {
