@@ -1,3 +1,4 @@
+import { receiveSunlight } from './light.js'
 import { loadModel } from './model.js'
 import { loadMixamo } from './mixamo.js'
 import { waterLevel } from './alpine.js'
@@ -14,44 +15,56 @@ function group(parent, x = 0, y = 0, z = 0) {
   parent.add(g)
   return g
 }
-function mesh(parent, geometry, material, x = 0, y = 0, z = 0) {
-  const m = new T.Mesh(geometry, material)
-  m.position.set(x, y, z)
-  parent.add(m)
-  return m
-}
+// Sample each ankle after animation. A lifted foot leaves a softer, lighter
+// contact patch, independently of the full silhouette in the sun depth pass.
 function makeShadow(scene) {
   const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = 256
+  canvas.width = canvas.height = 64
   const ctx = canvas.getContext('2d')
-  const gradient = ctx.createRadialGradient(128, 128, 6, 128, 128, 124)
-  gradient.addColorStop(0, '#10111beb')
-  gradient.addColorStop(0.45, '#1419228c')
-  gradient.addColorStop(1, '#181c2300')
+  const gradient = ctx.createRadialGradient(32, 32, 3, 32, 32, 31)
+  gradient.addColorStop(0, '#0c1019ed')
+  gradient.addColorStop(.44, '#10162285')
+  gradient.addColorStop(1, '#171e2900')
   ctx.fillStyle = gradient
-  ctx.fillRect(0, 0, 256, 256)
-  const mat = new T.MeshBasicMaterial({
-    map: new T.CanvasTexture(canvas),
-    transparent: true,
-    depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
+  ctx.fillRect(0, 0, 64, 64)
+  const map = new T.CanvasTexture(canvas)
+  map.colorSpace = T.SRGBColorSpace
+  const shadows = [0, 1].map(() => {
+    const mat = new T.MeshBasicMaterial({
+      map, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
+    })
+    const patch = new T.Mesh(new T.PlaneGeometry(.5, .68, 4, 6).rotateX(-PI / 2), mat)
+    patch.layers.set(1)
+    patch.frustumCulled = false
+    scene.add(patch)
+    return patch
   })
-  mat.map.colorSpace = T.SRGBColorSpace
-  const shadow = mesh(scene, new T.PlaneGeometry(1.62, 0.92, 12, 8).rotateX(-PI / 2), mat)
-  shadow.layers.set(1)
-  return (x, z, lift, swim, y) => {
-    shadow.visible = !swim
-    mat.opacity = 0.63 / (1 + lift * 1.8)
-    shadow.position.set(x, 0, z)
-    const pos = shadow.geometry.attributes.position
-    for (let i = 0; i < pos.count; i++) {
-      const a = x + pos.getX(i), b = z + pos.getZ(i)
-      const floor = surfaceAt(a, b, y, height(a, b))
-      pos.setY(i, Math.abs(floor - y + lift) < 1.4 ? floor + .029 : y - lift - .1)
+  const ankle = new T.Vector3()
+  return (feet, heading, y, lift, swim) => {
+    const c = cos(heading), s = sin(heading)
+    for (const [index, patch] of shadows.entries()) {
+      patch.visible = !swim && lift < .75
+      if (!patch.visible) continue
+      feet[index].getWorldPosition(ankle)
+      const x = ankle.x + .055 * s, z = ankle.z - .055 * c
+      const floor = surfaceAt(x, z, y, height(x, z))
+      const gap = Math.max(0, ankle.y - floor - .11, lift)
+      patch.visible = gap < .65 && Math.abs(floor - y + lift) < .65
+      if (!patch.visible) continue
+      const spread = 1 + gap
+      patch.material.opacity = .64 * (1 - T.MathUtils.smoothstep(gap, 0, .65)) / (spread * spread)
+      patch.position.set(x, 0, z)
+      patch.rotation.y = -heading
+      patch.scale.set(spread, 1, spread)
+      const pos = patch.geometry.attributes.position
+      for (let i = 0; i < pos.count; i++) {
+        const u = pos.getX(i) * spread, v = pos.getZ(i) * spread
+        const a = x + c * u - s * v, b = z + s * u + c * v
+        const ground = surfaceAt(a, b, y, height(a, b))
+        pos.setY(i, Math.abs(ground - floor) < .38 ? ground + .018 : floor - .08)
+      }
+      pos.needsUpdate = true
     }
-    pos.needsUpdate = true
-    shadow.frustumCulled = false
   }
 }
 
@@ -115,7 +128,9 @@ export async function makeHiker(scene, url) {
   })
   const rig = { pelvis, body, head, limbs }
   const mixamo = await loadMixamo(url, uniforms)
+  receiveSunlight(mixamo.root)
   avatar.add(mixamo.root)
+  const feet = ['Left', 'Right'].map(side => mixamo.root.getObjectByName('mixamorig' + side + 'Foot'))
   const shadow = makeShadow(scene)
   const swap = document.getElementById('outfit')
   let custom = null
@@ -131,6 +146,7 @@ export async function makeHiker(scene, url) {
     message.textContent = 'Fitting the character…'
     try {
       const model = await loadModel(file, rig)
+      receiveSunlight(model.root)
       custom?.dispose()
       custom = model
       avatar.add(custom.root)
@@ -169,7 +185,7 @@ export async function makeHiker(scene, url) {
     avatar.position.set(x, y, z)
     avatar.rotation.set(0, -heading, -.29 * bank * wing)
     const step = mixamo.animate(player, dt, grade, at(Math.max(1.25, player.speed * .45)))
-    shadow(x, z, lift, swim, y)
+    shadow(feet, heading, y, lift, swim)
     return step
   }
   function customPose(
@@ -363,7 +379,7 @@ export async function makeHiker(scene, url) {
       }
     }
     custom.pose()
-    shadow(x, z, lift, swim, y)
+    shadow(custom.feet, heading, y, lift, swim)
     return Math.floor(phase / PI + planted)
   }
   return { avatar, pose, grip: (index, point) => (custom || mixamo).grip(index, point) }

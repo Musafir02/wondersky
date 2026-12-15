@@ -178,12 +178,16 @@ function smokePlumes(origins) {
   scene.add(plume)
 }
 
-export function village(solids) {
+export function village(solids, contacts) {
   const { site, finish } = builders(solids, 355)
   const smoke = []
-  for (const home of houses) cottage(site, smoke, ...home)
+  function chalet(x, z, width, depth, angle, floors) {
+    contacts?.register(x, z, angle, width / 2 + .11, depth / 2 + .11, true)
+    cottage(site, smoke, x, z, width, depth, angle, floors)
+  }
+  for (const home of houses) chalet(...home)
   well(site, -33, 51)
-  cottage(site, smoke, ...cabin, 12, 10, -1.13, 2)
+  chalet(...cabin, 12, 10, -1.13, 2)
   for (const [x, z, a, b] of [[-8, 72, -9, 91], [-24, 78, -38, 85], [-60, 72, -44, 81],
     [-72, 46, -65, 36], [-24, 30, -34, 26], [-49, 62, -39, 63], [-7, 38, -6, 50]]) {
     const n = Math.ceil(hypot(a - x, b - z) / 2.65)

@@ -27,16 +27,21 @@ function cards(data, grass, game) {
       float gust=sin(clockTime*1.35-base.x*.48+base.y*.29)+sin(clockTime*2.3+seed*6.28);
       float offset=position.x*h;
       float wind=gust*uv.y*uv.y*h;
+      // Round the canopy across the billboard so the bright side follows the sun.
+      vec2 outward=side*position.x;
+      vec3 leaf=normalize(vec3(outward.x,.65+.42*uv.y,outward.y));
+      float direct=mask.r;
+      #ifdef GAME
+        vec3 samplePoint=vec3(base.x,floor(root.w)/64.+h*uv.y,base.y);
+        direct*=sunshine(samplePoint);
+      #endif
+      light=daylight(leaf,direct);
       #ifdef GRASS
         float index=floor(seed*4.);
         st=vec2((uv.x+index)*.25,uv.y);
-        light=mix(vec3(.42,.52,.61),vec3(.96,.90,.85),mask.r);
         light*=mix(vec3(.78,.89,.66),vec3(1.04,.98,.91),mask.b);
         light*=.82+.33*fract(seed*17.);
         light*=1.-.65*mask.g;
-        #ifdef GAME
-          light*=mix(vec3(.51,.62,.75),vec3(1.),sunshine(vec3(base,floor(root.w)/64.+.3).xzy));
-        #endif
         cutoff=mix(.28,.06,smoothstep(2.,21.,dist));
         offset*=1.16;
         wind*=.071*(1.-smoothstep(9.,20.,dist));
@@ -50,7 +55,7 @@ function cards(data, grass, game) {
         #endif
         float index=floor(seed*8.);
         st=vec2((uv.x+mod(index,4.))*.25,(clamp(uv.y,.008,.992)+1.-floor(index/4.))*.5);
-        light=mix(vec3(.61,.72,.84),vec3(1.14,1.12,.94),mask.r*.8+.17*uv.y);
+        light*=vec3(1.07,1.12,1.09);
         light*=mix(vec3(.67,.82,.86),vec3(1.1,1.04,.91),fract(seed*197.));
         light*=.74+.36*uv.y;
         cutoff=mix(.39,.15,smoothstep(12.,210.,dist));
@@ -79,6 +84,9 @@ function cards(data, grass, game) {
         vec3 c=tex.rgb*light*clamp(1.37-tex.a*.42,.9,1.2);
       #else
         vec3 c=tex.rgb*light/min(1.,tex.a+.19);
+      #endif
+      #if defined(GRASS) && defined(GAME)
+        c*=1.-shade(p)*(.52-.4*skyState.z)*smoothstep(0.,.13,abs(sun.y));
       #endif
       gl_FragColor=vec4(air(c,p),1.);
     }`,
@@ -116,9 +124,14 @@ export function plants(game = false) {
     varying vec3 p,n;
     varying vec2 st;
     void main(){
-      vec3 c=texture2D(barkMap,st).rgb*daylight(n,land(p.xz).r)*.77;
+      float direct=land(p.xz).r;
+      #ifdef GAME
+        direct*=sunshine(p)*(1.-shade(p));
+      #endif
+      vec3 c=texture2D(barkMap,st).rgb*daylight(normalize(n),direct)*.77;
       gl_FragColor=vec4(air(c,p),1.);
     }`,
+    { defines: game ? { GAME: 1 } : {} },
   )
   const stems = new T.InstancedMesh(
     new T.CylinderGeometry(0.003, 0.012, 0.46, 9).translate(0, 0.19, 0),
@@ -181,7 +194,7 @@ export function plants(game = false) {
   }
 }
 
-export function rocks(colliders) {
+export function rocks(colliders, contacts) {
   const random = mulberry32(900)
   const geom = new T.DodecahedronGeometry(1, 1)
   const pos = geom.attributes.position
@@ -220,10 +233,15 @@ export function rocks(colliders) {
       float relief=(tex.g-.45)*.013+(grain-.5)*.006;
       float roughness=mix(.65+.24*grain,.3,wet);
       vec3 base=mix(tex,tex.ggg,.63)*(.55+grain);
-      vec3 c=shadeGround(base,p,normalize(n),relief,roughness,land(p.xz).r,detail);
+      float direct=land(p.xz).r;
+      #ifdef GAME
+        direct*=sunshine(p)*(1.-shade(p));
+      #endif
+      vec3 c=shadeGround(base,p,normalize(n),relief,roughness,direct,detail);
       c*=mix(.37,1.,ao)*mix(.54,1.,smoothstep(.04,.39,p.y));
       gl_FragColor=vec4(air(c,p),1.);
     }`,
+    { defines: colliders ? { GAME: 1 } : {} },
   )
   const boulders = new T.InstancedMesh(geom, mat, 16000)
   const bins = new Map()
@@ -246,6 +264,7 @@ export function rocks(colliders) {
       if (colliders) {
         count++
         if (s < 0.13 || clearGorge(a, b) || clearRegion(a, b)) continue
+        contacts?.register(a, b, o.rotation.y, o.scale.x, o.scale.z, false)
         if (s > 0.5) colliders.push({ x: a, z: b, r: s * 0.92, top: o.position.y + 0.69 * o.scale.y })
         const key = Math.floor(a / 60) * 100 + Math.floor(b / 60)
         if (!bins.has(key)) bins.set(key, [])

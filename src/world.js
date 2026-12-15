@@ -12,6 +12,7 @@ export const uniforms = {
   clockTime: { value: 0 },
   mirrorPass: { value: 0 },
   sun: { value: new T.Vector3(-0.951, 0.309, 0) },
+  lowSun: { value: 0 },
   lightTint: { value: new T.Vector3(1, 1, 1) },
   hazeColor: { value: new T.Vector3(0.65, 0.762, 0.861) },
   skyState: { value: new T.Vector4(1, 0, 0, 0) },
@@ -88,25 +89,33 @@ export function height(x, z) {
     ) / 64
   )
 }
+export const regionalLight = `
+// Hardware depth comparisons interpolate four neighbouring texels per tap.
+float filteredLight(highp sampler2DShadow depths, vec3 q, float radius){
+  vec2 d=vec2(radius)/vec2(textureSize(depths,0));
+  return .25*(texture(depths,vec3(q.xy+d,q.z))+texture(depths,vec3(q.xy-d,q.z))
+             +texture(depths,vec3(q.xy+vec2(d.x,-d.y),q.z))
+             +texture(depths,vec3(q.xy+vec2(-d.x,d.y),q.z)));
+}
+uniform mat4 stoneLight;
+uniform highp sampler2DShadow stoneDepth;
+float sunshine(vec3 p){
+  vec3 q=(stoneLight*vec4(p,1.)).xyz*.5+.5;
+  vec3 edge=abs(q-.5);
+  float border=max(max(edge.x,edge.y),edge.z);
+  if(border>=.498) return 1.;
+  q.z-=.00017;
+  return mix(filteredLight(stoneDepth,q,.62),1.,smoothstep(.47,.498,border));
+}
+`
 export const common = `
 uniform float clockTime,mirrorPass;
 uniform sampler2D lightMapData,skyMap,rockMap,grassMap,soilMap,sandMap,cragMap,waveMap,barkMap,firMap,sedgeMap;
 uniform vec3 sun,lightTint,hazeColor;
 uniform vec4 skyState; // daylight, sunset, clouds, lightning
-uniform float mist, strike;
-#if defined(PLAYER) || defined(GRASS) || defined(HIKER)
-uniform mat4 stoneLight;
-uniform highp sampler2DShadow stoneDepth;
-float sunshine(vec3 p){
-  if(p.x < -435. || p.x > 490. || p.z < -145. || p.z > 350.) return 1.;
-  vec3 q=(stoneLight*vec4(p,1.)).xyz*.5+.5;
-  if(any(greaterThan(abs(q-.5),vec3(.498))))return 1.;
-  vec2 texel=1./vec2(textureSize(stoneDepth,0));
-  float lit=0.;
-  for(int i=0;i<2;i++) for(int j=0;j<2;j++)
-    lit+=texture(stoneDepth,vec3(q.xy+(vec2(float(i),float(j))-.5)*texel,q.z-.00017));
-  return lit*.25;
-}
+uniform float mist, strike, lowSun;
+#if defined(PLAYER) || defined(GAME) || defined(HIKER)
+${regionalLight}
 #endif
 vec3 lightDirection(){return sun.y < 0. ? -sun : sun;}
 float fogAmount(float dist,float altitude){
@@ -124,29 +133,31 @@ vec3 air(vec3 col,vec3 p){
   vec3 ray=p-cameraPosition;
   float dist=length(ray);
   float glow=pow(max(dot(ray/dist,sun),0.),4.);
-  float density=.00124*(1.+.75*glow)*(.68+.65*exp(-max(0.,p.y)*.011));
+  // Preserve foreground contrast, then separate successive ridges with sky light.
+  float ridge=smoothstep(85.,490.,dist)*smoothstep(24.,155.,p.y);
+  float density=.00116*(1.+.64*glow)*(.68+.65*exp(-max(0.,p.y)*.011));
+  density+=.00034*ridge*skyState.x;
   vec3 haze=mix(hazeColor,vec3(1.,.856,.691)*lightTint,glow*skyState.x*(1.-skyState.z));
-  vec3 lit=mix(col*lightTint,haze,1.-exp(-density*dist));
+  vec3 lit=mix(col*lightTint,haze,1.-exp(-density*max(0.,dist-12.)));
   return mix(lit,hazeColor,fogAmount(dist,p.y));
 }
 vec3 daylight(vec3 n,float s){
   float beam=sqrt(max(0.,dot(n,lightDirection())))*s*smoothstep(0.,.13,abs(sun.y));
-  vec3 clear=vec3(.39,.465,.56)*(.8+.2*n.y)+vec3(1.04,.849,.613)*beam;
+  vec3 fill=mix(vec3(.39,.465,.56),vec3(.335,.395,.475),lowSun);
+  vec3 key=mix(vec3(1.04,.90,.75),vec3(1.14,.865,.53),lowSun);
+  vec3 clear=fill*(.8+.2*n.y)+key*beam;
   return mix(clear,vec3(.68,.74,.81)*(.7+.3*n.y),skyState.z*.85);
 }
 `
 const playerShadow = `
-    #if defined(PLAYER) || defined(HIKER)
+    #if defined(PLAYER) || defined(HIKER) || defined(GAME)
       uniform mat4 hikerLight;
-      uniform sampler2D hikerDepth;
+      uniform highp sampler2DShadow hikerDepth;
       float shade(vec3 point){
-        vec3 proj=(hikerLight*vec4(point,1.)).xyz*.5+.5;
-        if(any(greaterThan(abs(proj-.5),vec3(.499))))return 0.;
-        float mask=0.;
-        for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++){
-          mask+=step(texture2D(hikerDepth,proj.xy+vec2(x,y)*.0055).r+.001,proj.z);
-        }
-        return mask/9.;
+        vec3 q=(hikerLight*vec4(point,1.)).xyz*.5+.5;
+        if(any(greaterThan(abs(q-.5),vec3(.49)))) return 0.;
+        q.z-=.001;
+        return 1.-filteredLight(hikerDepth,q,1.12);
       }
     #endif
 `
@@ -200,6 +211,8 @@ export function terrain(build) {
     uniform sampler2D paths,alpinePaths;
     #ifdef PLAYER
       varying float dampness;
+      uniform sampler2D contactMap;
+      uniform vec3 contactUV;
     #endif
     ${groundLighting}
 
@@ -308,6 +321,10 @@ export function terrain(build) {
       roughness=clamp(roughness+.16*(grit.r-.5),.2,.98);
       vec3 lit=shadeGround(base,p,N,relief,roughness,m.r,detail)*(1.-m.g*.41);
       lit=mix(lit,vec3(.93,.96,1.),snow*.22);
+      #ifdef PLAYER
+        float nearView=1.-smoothstep(17.,25.,distance(cameraPosition.xz,q));
+        if(nearView>0.) lit*=1.-nearView*textureLod(contactMap,(q-contactUV.xy)*contactUV.z,0.).r;
+      #endif
       lit=lit/(1.+max(vec3(0.),lit-.79)*.86);
       gl_FragColor=vec4(air(lit,p),1.);
     }`,
@@ -374,6 +391,11 @@ export function sky() {
       float day=skyState.x, dusk=skyState.y, cloud=skyState.z;
       vec2 uvSky=vec2(fract(.612+az+.00005*clockTime),smoothstep(0.,.55,y)*(-.12)+y*.71+.006);
       vec3 photo=textureLod(skyMap,uvSky,0.).rgb;
+      // Lift the blue sky toward the horizon, retaining cloud texture in the highlights.
+      vec3 skyBlue=mix(vec3(.83,.89,.945),vec3(.685,.88,1.),smoothstep(.06,.42,y));
+      float cloudCover=smoothstep(.78,.97,photo.r);
+      vec3 calibrated=mix(skyBlue,vec3(.96,.98,1.),cloudCover);
+      photo=mix(photo,calibrated,lowSun*.84);
       vec3 night=mix(vec3(.105,.17,.295),vec3(.012,.026,.084),smoothstep(0.,1.,y));
       night+=photo*.078+stars(d)*smoothstep(.02,.25,y)*.92;
       float moon=length(d+sun);
@@ -386,7 +408,8 @@ export function sky() {
       vec3 clouds=(.23+photo*.62)*vec3(.84,.92,1.)*lightTint;
       c=mix(c,clouds,cloud);
       vec3 highlights=max(c-.79,vec3(0.));
-      c=min(c,vec3(.79))+.225*(1.-exp(-highlights/.225));
+      vec3 rolled=min(c,vec3(.79))+.225*(1.-exp(-highlights/.225));
+      c=mix(rolled,min(c,vec3(1.)),.84*lowSun);
       c=mix(c,hazeColor,exp(-y*mix(17.,2.,clamp(mist*50.,0.,1.))));
       if(skyState.w>0.){
         float x=atan(d.z,-d.x)-strike;

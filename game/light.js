@@ -1,11 +1,103 @@
 import * as T from 'three'
-import { uniforms } from '../src/world.js'
+import { regionalLight, uniforms } from '../src/world.js'
 
-export function regionalShadows(renderer, scene, compact) {
-  const size = compact ? 1024 : 2048
+// Bake soft ambient contact only around the current viewpoint. Integer-metre
+// shifts preserve texel alignment. Overlapping rocks share the darkest contact.
+export function groundContacts() {
+  const size = 512, span = 64, scale = size / span
+  const data = new Uint8Array(size * size)
+  const map = new T.DataTexture(data, size, size, T.RedFormat)
+  map.magFilter = map.minFilter = T.LinearFilter
+  const origin = new T.Vector3(0, 0, 1 / span)
+  uniforms.contactMap = { value: map }
+  uniforms.contactUV = { value: origin }
+  const shapes = []
+  function register(x, z, angle, halfX, halfZ, building) {
+    const radius = building ? Math.hypot(halfX, halfZ) + 1 : 1.4 * Math.max(halfX, halfZ)
+    shapes.push({ x, z, c: Math.cos(angle), s: Math.sin(angle), halfX, halfZ, radius, building })
+  }
+  function stamp({ x, z, c, s, halfX, halfZ, radius, building }) {
+    const u = (x - origin.x) * scale, v = (z - origin.y) * scale
+    const extent = radius * scale
+    const left = Math.max(0, Math.floor(u - extent)), right = Math.min(size, Math.ceil(u + extent))
+    const top = Math.max(0, Math.floor(v - extent)), bottom = Math.min(size, Math.ceil(v + extent))
+    for (let j = top; j < bottom; j++) {
+      for (let i = left; i < right; i++) {
+        const dx = (i + .5 - u) / scale, dz = (j + .5 - v) / scale
+        const a = Math.abs(c * dx - s * dz), b = Math.abs(s * dx + c * dz)
+        let occlusion
+        if (building) {
+          const edge = Math.hypot(Math.max(0, a - halfX), Math.max(0, b - halfZ))
+          occlusion = .42 * (1 - T.MathUtils.smoothstep(edge, 0, .95))
+        } else {
+          const r = (a / halfX) ** 2 + (b / halfZ) ** 2
+          occlusion = .48 * (1 - T.MathUtils.smoothstep(r, .24, 1.96))
+        }
+        const index = i + j * size
+        data[index] = Math.max(data[index], Math.round(255 * occlusion))
+      }
+    }
+  }
+  let lastX, lastZ
+  function update({ x, z }) {
+    const cx = Math.round(x / 12) * 12, cz = Math.round(z / 12) * 12
+    if (cx === lastX && cz === lastZ) return
+    lastX = cx
+    lastZ = cz
+    origin.set(cx - span / 2, cz - span / 2, 1 / span)
+    data.fill(0)
+    for (const shape of shapes) {
+      const limit = span / 2 + shape.radius
+      if (Math.abs(shape.x - cx) < limit && Math.abs(shape.z - cz) < limit) stamp(shape)
+    }
+    map.needsUpdate = true
+  }
+  return { register, update }
+}
+
+function shadowMap(size) {
   const map = new T.WebGLRenderTarget(size, size, { depthTexture: new T.DepthTexture(size, size) })
   map.depthTexture.compareFunction = T.LessEqualCompare
   map.depthTexture.magFilter = map.depthTexture.minFilter = T.LinearFilter
+  return map
+}
+
+// Apply the same filtered sunlight to both rigs, after skinning and before
+// the material combines direct light with sky fill and emissive surfaces.
+export function receiveSunlight(root) {
+  const materials = new Set()
+  root.traverse(node => {
+    if (!node.isMesh) return
+    for (const material of [node.material].flat()) {
+      if (material.isMeshStandardMaterial) materials.add(material)
+    }
+  })
+  for (const material of materials) {
+    const compile = material.onBeforeCompile
+    const key = material.customProgramCacheKey()
+    material.customProgramCacheKey = () => key + ':regional-light'
+    material.onBeforeCompile = function (program, renderer) {
+      compile.call(this, program, renderer)
+      program.uniforms.stoneLight = uniforms.stoneLight
+      program.uniforms.stoneDepth = uniforms.stoneDepth
+      const varying = 'varying vec3 hikerPosition;\n'
+      program.vertexShader = varying + program.vertexShader.replace(
+        '#include <project_vertex>',
+        '#include <project_vertex>\nhikerPosition = (modelMatrix * vec4(transformed, 1.)).xyz;',
+      )
+      program.fragmentShader = varying + regionalLight + program.fragmentShader.replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+        float visibility = sunshine(hikerPosition);
+        reflectedLight.directDiffuse *= visibility;
+        reflectedLight.directSpecular *= visibility;`,
+      )
+    }
+  }
+}
+
+export function regionalShadows(renderer, scene, compact) {
+  const map = shadowMap(compact ? 1024 : 2048)
   const light = new T.OrthographicCamera(-244, 244, 244, -244, 1, 610)
   const depth = new T.MeshDepthMaterial({ side: T.BackSide })
   const target = new T.Vector3(-158, 26, 0)
@@ -39,7 +131,7 @@ export function regionalShadows(renderer, scene, compact) {
 // space on both sides of tile boundaries, even when the terrain LOD changes.
 export function shadowPass(renderer, scene, avatar) {
   const light = new T.OrthographicCamera(-1.85, 1.85, 1.85, -1.85, 0.1, 15)
-  const map = new T.WebGLRenderTarget(256, 256, { depthTexture: new T.DepthTexture(256, 256) })
+  const map = shadowMap(256)
   const depth = new T.MeshDepthMaterial({ side: T.DoubleSide })
   avatar.traverse((o) => o.layers.enable(2))
   light.layers.set(2)
