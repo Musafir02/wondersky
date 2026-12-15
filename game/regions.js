@@ -91,7 +91,7 @@ export function sculptRegions(field) {
   canvas.height = depth
   const ctx = canvas.getContext('2d')
   ctx.setTransform(resolution, 0, 0, resolution, 896, 256)
-  ctx.strokeStyle = ctx.fillStyle = '#fff'
+  ctx.strokeStyle = ctx.fillStyle = '#000'
   for (const size of [5, 4, 3, 2.2]) {
     ctx.globalAlpha = size === 2.2 ? 1 : .3
     ctx.lineWidth = size
@@ -107,6 +107,11 @@ export function sculptRegions(field) {
     ctx.fillRect(-w / 2 - .5, -d / 2 - .5, w + 1, d + 1.7)
     ctx.restore()
   }
+  // Red carries foot wear. Keep the original alpha for foliage and clearings.
+  ctx.globalCompositeOperation = 'source-atop'
+  ctx.strokeStyle = '#fff'
+  ctx.lineWidth = 1.35
+  drawRoads(ctx)
   pathMask = ctx.getImageData(0, 0, width, depth).data
   for (let z = -128; z < 128; z++) {
     for (let x = -448; x < 64; x++) {
