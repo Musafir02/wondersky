@@ -177,7 +177,9 @@ void main(){
       coverage*=smoothstep(.44,.91,length(offset));
       if(coverage<.06) discard;
     #endif
-    gl_FragColor=vec4(needles.rgb/needles.a*tint+haze,coverage);
+    float value=needles.g/needles.a;
+    vec3 pigment=mix(vec3(.09,.34,.36),vec3(.42,.72,.36),smoothstep(.15,.56,value));
+    gl_FragColor=vec4(pigment*tint+haze,coverage);
   #endif
 }`
 

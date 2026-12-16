@@ -25,7 +25,7 @@ function stem(ctx, x, y, a, b, width, color) {
 }
 
 function wildflowers(ctx, random, kind) {
-  const colors = ['#efece1', '#f8c335', '#897ade', '#e47493']
+  const colors = ['#fffbe8', '#ffb526', '#9474ff', '#ff6784']
   const spire = kind === 2
   const count = [9, 7, 5, 6][kind]
   for (let i = 0; i < count; i++) {
@@ -46,22 +46,22 @@ function wildflowers(ctx, random, kind) {
     if (spire) {
       for (let n = 0; n < 23; n++) {
         const side = n % 2 ? 1 : -1
-        const width = 1.3 + Math.sqrt(n) * 1.03
+        const width = 2.8 + Math.sqrt(n) * 1.58
         const a = x + side * width - lean * n * .018
         oval(ctx, a, y + n * 2.7, width, 4.3, side * .9,
           n < 4 ? '#ddd3ff' : n % 3 ? colors[kind] : '#5143a4')
         oval(ctx, a, y + n * 2.7 - 2, width * .61, 1.65, side * .6, '#bbb4fa')
       }
     } else {
-      const radius = 5.4 + random() * 5.5
+      const radius = 9 + random() * 7.5
       ctx.save()
       ctx.translate(x, y)
       ctx.scale(1, .48 + random() * .55)
-      const petals = kind === 0 ? 12 : 5
+      const petals = kind === 0 ? 7 : 5
       ctx.rotate(lean * .4)
       for (let n = 0; n < petals; n++) {
         ctx.rotate(2 * Math.PI / petals)
-        oval(ctx, 0, radius * .65, radius * (kind === 0 ? .2 : .48), radius * .58, 0, colors[kind])
+        oval(ctx, 0, radius * .65, radius * (kind === 0 ? .32 : .53), radius * .58, 0, colors[kind])
       }
       oval(ctx, 0, 0, radius * .4, radius * .4, 0, kind === 3 ? '#7a304a' : '#dd8b19')
       ctx.restore()
@@ -196,7 +196,7 @@ function plantLayer(game) {
       vec4 atmosphere=atmosphereAt(p);
       light=daylight(normal,direct)*lightTint*atmosphere.w*(1.-.44*mask.g);
       light*=mix(vec3(.54,.62,.54),vec3(1.08,1.10,1.01),t);
-      if(flower) light*=vec3(.81,.83,.9)*(1.02-.12*direct*(1.-skyState.z));
+      if(flower) light*=vec3(1.27,1.19,1.32);
       haze=atmosphere.rgb;
       cutoff=(flower?.18:.41)-.14*smoothstep(6.,55.,dist)+.65*(1.-fade);
       gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
@@ -210,7 +210,7 @@ function plantLayer(game) {
       vec4 tex=texture2D(plantMap,st,-.54);
       if(tex.a<cutoff*.55) discard;
       float alpha=smoothstep(cutoff*.55,cutoff+.23,tex.a);
-      gl_FragColor=vec4(light*tex.rgb/tex.a+haze,alpha);
+      gl_FragColor=vec4(light*tex.rgb/tex.a*vec3(1.,1.05,1.16)+haze,alpha);
     }`,
     { defines: game ? { GAME: 1 } : {}, alphaToCoverage: true, side: T.DoubleSide },
   )
@@ -247,7 +247,7 @@ function blooms(i, j, canopyAt) {
   const x = i * 16, z = j * 16
   const elk = x > -208 && x < -48 && z > -32 && z < 112
   const basin = x > 720 && x < 836 && z > -726 && z < -610
-  const groups = elk || basin ? 32 : 8
+  const groups = elk || basin ? 32 : 12
   for (let group = 0; group < groups; group++) {
     const cx = x + random() * 16, cz = z + random() * 16
     const forest = canopyAt(cx, cz) > .16 || (cx > 100 && cx < 440 && cz > 10 && cz < 201)
@@ -258,7 +258,7 @@ function blooms(i, j, canopyAt) {
     const mix = fieldAt(cx * .062, cz * .09 + 8) + (random() - .5) * .28
     const kind = mix < .315 ? 1 : mix < .49 ? 0 : mix < .74 ? 2 : 3
     if (forest && kind !== 0) continue
-    if (group >= 8 && random() > bloom * (.32 + 1.55 * drift)) continue
+    if (group >= 12 && random() > bloom * (.32 + 1.55 * drift)) continue
     const count = Math.min(12, Math.ceil(2 + random() * 4 + bloom * drift * 14))
     for (let n = 0; n < count; n++) {
       const span = (random() - .5) * (3 + 5 * bloom)

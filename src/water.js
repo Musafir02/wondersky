@@ -75,7 +75,7 @@ export function water(renderer, game = false) {
       vec2 b=texture2D(waveMap,q.yx*.167+flow*.72).yx-.5;
       vec3 swell=texture2D(waveMap,q*.018+flow*.34).rgb-.5;
       vec2 broad=texture2D(waveMap,q.yx*.012-flow*.42).yx-.5;
-      vec2 slope=(a+b*.56+swell.xy*.86+broad*.9)*(.077+.158*sea);
+      vec2 slope=(a+b*.56+swell.xy*.86+broad*.9)*(.052+.123*sea);
       slope.y+=sea*.064*cos(q.y*.93+clockTime*1.54+sin(q.x*.39));
       #ifdef HIKER
         vec2 impact=q-vec2(${gorgeX}.0,${gorgeZ + 10}.0);
@@ -106,19 +106,25 @@ export function water(renderer, game = false) {
       refl=max(refl,vec3(.065,.145,.17)*lightTint);
       refl=mix(refl,(vec3(.44,.61,.71)+swell.z*.24)*lightTint,sea*.31);
       float glint=pow(max(0.,dot(reflect(-V,N),lightDirection())),1170.)*(1.-skyState.z);
-      vec3 body=mix(vec3(.17,.38,.365),vec3(.047,.203,.26),smoothstep(.05,.64,depth));
+      vec3 body=mix(vec3(.29,.90,.81),vec3(.045,.39,.67),smoothstep(.05,.64,depth));
       float lagoon=1.-smoothstep(.86,1.3,length((q-vec2(310.,257.))/vec2(140.,89.)));
-      body=mix(body,mix(vec3(.35,.74,.57),vec3(.04,.38,.41),smoothstep(.08,.73,depth)),lagoon);
+      body=mix(body,mix(vec3(.45,.96,.82),vec3(.045,.57,.78),smoothstep(.08,.73,depth)),lagoon);
       fres*=1.-.25*lagoon;
       if(p.y>100.){
-        body=mix(vec3(.32,.84,.82),vec3(.017,.41,.51),smoothstep(.07,.9,depth));
+        body=mix(vec3(.51,.97,.96),vec3(.08,.44,.78),smoothstep(.07,.9,depth));
         fres*=.47;
       }
-      body*=.82+.22*land(q).r+.24*swell.z;
-      vec3 result=mix(body*lightTint,refl,.22+.72*fres)+glint*lightTint*vec3(1.,.93,.68);
+      body*=.89+.13*land(q).r+.14*swell.z;
+      float shimmer=texture2D(flowMap,q*vec2(.061,.29)+flow*.87+.061*a).r;
+      float caustic=1.-smoothstep(.009,.03,abs(shimmer-.48));
+      body+=vec3(.14,.11,.065)*caustic*(1.-smoothstep(.03,.35,depth));
+      vec3 result=mix(body*lightTint,refl,.13+.62*fres)+glint*lightTint*vec3(1.,.93,.68);
       float line=depth+.12*swell.z+.06*a.x+.03*sin(clockTime*1.75+p.x*.4);
-      float foam=1.-smoothstep(.012,.108,line);
-      foam+=.64*sea*smoothstep(.51,.78,a.x+b.y+swell.x)*smoothstep(.59,.02,depth);
+      float foam=1.-smoothstep(.012,.057,line);
+      foam+=.38*(1.-smoothstep(.006,.022,abs(line-.093)))*smoothstep(.29,.63,shimmer);
+      float gleam=smoothstep(.72,.80,shimmer)*smoothstep(.06,.33,depth);
+      result+=vec3(.63,.94,1.)*gleam*skyState.x*(1.-skyState.z);
+      foam+=.64*sea*smoothstep(.51,.78,a.x+b.y+swell.x)*(1.-smoothstep(.02,.59,depth));
       #ifdef HIKER
         foam+=rings;
         if(distance(q,wake.xy)<4.) {
@@ -127,7 +133,7 @@ export function water(renderer, game = false) {
         }
       #endif
       foam=clamp(foam,0.,1.);
-      result=mix(result,vec3(.79,.84,.82)*lightTint,foam*(.055+.87*sea));
+      result=mix(result,vec3(.91,1.,1.)*lightTint,foam*(.62+.33*sea));
       #ifdef HIKER
         result=mix(result,vec3(.78,.88,.92)*lightTint,rings*.25);
         if((abs(p.x-23.)<45. && abs(p.z-56.)<18.) || (p.x>173. && p.x<465. && p.z>30. && p.z<325.))
@@ -142,7 +148,7 @@ export function water(renderer, game = false) {
           float lace=smoothstep(.47,.75,.6*bubbles+.38*churn+.2*fringe+.03*sin(3.2*pulse));
           float froth=1.-smoothstep(.25,5.8,edge);
           float foamCover=max(froth*(.51+.49*fringe),wash*(.09+.88*lace));
-          vec3 clear=mix(vec3(.09,.35,.36),vec3(.06,.48,.48),agitation);
+          vec3 clear=mix(vec3(.06,.53,.72),vec3(.09,.81,.83),agitation);
           result=mix(result,clear*lightTint,(1.-smoothstep(12.,32.,pool))*.48);
           result=mix(result,vec3(.86,.96,.98)*lightTint*(.84+.24*churn),foamCover);
         }

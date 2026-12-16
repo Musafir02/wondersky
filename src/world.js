@@ -1,3 +1,4 @@
+import { cloudBanks } from './clouds.js'
 import * as T from 'three'
 import { gradePaths, north } from '../game/east-paths.js'
 import { sculptBlackpine } from '../game/blackpine.js'
@@ -22,22 +23,17 @@ export const uniforms = {
 export let forest, heightField
 const maps = {
   lightMapData: 'light.png',
-  skyMap: 'sky.jpg',
   rockMap: 'rock_face_03.jpg',
-  grassMap: 'rocky_terrain_02.jpg',
-  soilMap: 'forest_ground_04.jpg',
   sandMap: 'gravelly_sand.jpg',
   cragMap: 'aerial_rocks_02.jpg',
   waveMap: 'ripples.png',
   barkMap: 'bark_willow.jpg',
   barkNormal: 'bark_willow_normal.jpg',
-  soilNormal: 'forest_ground_04_normal.jpg',
-  gravelNormal: 'gravelly_sand_normal.jpg',
-  rockNormal: 'rock_face_03_normal.jpg',
   firMap: 'fir.png',
 }
 export async function load(asset = (name) => '/maps/' + name) {
   let loaded = 0
+  uniforms.skyMap = { value: cloudBanks() }
   const loader = new T.TextureLoader()
   const data = async (name) => (await fetch(asset(name + '.bin'))).arrayBuffer()
   const [terrain, trees] = await Promise.all([
@@ -46,8 +42,8 @@ export async function load(asset = (name) => '/maps/' + name) {
     ...Object.entries(maps).map(async ([key, file]) => {
       const map = await loader.loadAsync(asset(file))
       if (!['firMap', 'lightMapData'].includes(key)) map.wrapS = T.RepeatWrapping
-      if (!['firMap', 'lightMapData', 'skyMap'].includes(key)) map.wrapT = T.RepeatWrapping
-      map.anisotropy = ['soilMap', 'sandMap', 'barkMap', 'rockMap'].includes(key) ? 4 : 2
+      if (!['firMap', 'lightMapData'].includes(key)) map.wrapT = T.RepeatWrapping
+      map.anisotropy = ['sandMap', 'barkMap', 'rockMap'].includes(key) ? 4 : 2
       uniforms[key] = { value: map }
       document.querySelector('progress').value = ++loaded / Object.keys(maps).length
     }),
@@ -126,7 +122,7 @@ float sunshine(vec3 p){
 `
 export const common = `
 uniform float clockTime,mirrorPass;
-uniform sampler2D lightMapData,skyMap,rockMap,grassMap,soilMap,sandMap,cragMap,waveMap,barkMap,firMap;
+uniform sampler2D lightMapData,skyMap,rockMap,sandMap,cragMap,waveMap,barkMap,firMap;
 uniform vec3 sun,lightTint,hazeColor;
 uniform vec4 skyState; // daylight, sunset, clouds, lightning
 uniform float mist, strike, lowSun;
@@ -152,10 +148,10 @@ vec4 atmosphereAt(vec3 p){
   // Preserve foreground contrast, then separate successive ridges with sky light.
   float ridge=smoothstep(85.,490.,dist)*smoothstep(24.,155.,p.y);
   float valley=exp(-max(0.,p.y+cameraPosition.y)*.019);
-  float density=.00122*(1.+.82*glow)*(.72+.61*exp(-max(0.,p.y)*.011));
-  density+=.00046*ridge*skyState.x+valley*lowSun*(.00124+.00152*glow);
-  vec3 haze=mix(hazeColor,vec3(1.,.854,.675)*lightTint,glow*skyState.x*(1.-skyState.z));
-  float transmission=exp(-density*max(0.,dist-12.));
+  float density=.00184+.00094*ridge+.00091*valley+.0017*glow;
+  vec3 horizon=mix(hazeColor,vec3(1.,.88,.69)*lightTint,glow*skyState.x*(1.-skyState.z));
+  vec3 haze=mix(horizon*vec3(.59,.81,1.07),horizon,smoothstep(90.,710.,dist));
+  float transmission=exp(-density*max(0.,dist-9.));
   float fog=fogAmount(dist,p.y);
   return vec4(mix(haze*(1.-transmission),hazeColor,fog),transmission*(1.-fog));
 }
@@ -164,13 +160,12 @@ vec3 air(vec3 col,vec3 p){
   return col*lightTint*atmosphere.w+atmosphere.rgb;
 }
 vec3 daylight(vec3 n,float s){
-  float cosine=max(0.,dot(n,lightDirection()));
-  float beam=mix(cosine,sqrt(cosine),.61)*s*smoothstep(0.,.13,abs(sun.y));
-  vec3 skyFill=mix(vec3(.42,.51,.62),vec3(.36,.445,.575),lowSun);
-  vec3 fill=mix(vec3(.24,.215,.189),skyFill,smoothstep(-.9,.64,n.y));
-  vec3 key=mix(vec3(1.09,.98,.84),vec3(1.28,1.01,.681),lowSun);
-  vec3 clear=fill+key*beam;
-  return mix(clear,vec3(.68,.74,.81)*(.7+.3*n.y),skyState.z*.85);
+  float incidence=dot(n,lightDirection());
+  float band=.62*smoothstep(-.10,.16,incidence)+.38*smoothstep(.22,.86,incidence);
+  float beam=band*smoothstep(.03,.87,s)*smoothstep(0.,.13,abs(sun.y));
+  vec3 skylight=mix(vec3(.48,.51,.70),vec3(.67,.80,1.02),n.y*.5+.5);
+  vec3 key=mix(vec3(.64,.43,.14),vec3(.77,.44,.08),lowSun);
+  return mix(skylight+key*beam,vec3(.83,.9,.99)*(.85+.15*n.y),skyState.z*.86);
 }
 `
 const playerShadow = `
@@ -193,43 +188,12 @@ export function shader(vs, fs, extra = {}) {
     ...extra,
   })
 }
-// Relief is in metres. Project its screen derivatives onto the surface so
-// rock faces and horizontal paths share a world-space normal without tangents.
+// Use the broad mineral bands across cliffs, loose boulders and the gorge.
 export const stoneSurface = `
-uniform sampler2D rockNormal;
 vec3 stoneColor(vec3 uv,vec3 w){
-  return texture2D(rockMap,uv.zy).rgb*w.x+texture2D(rockMap,uv.xz).rgb*w.y+texture2D(rockMap,uv.xy).rgb*w.z;
-}
-vec3 stoneSlope(vec3 uv,vec3 w,vec3 dx,vec3 dy){
-  vec2 a=textureGrad(rockNormal,uv.zy,dx.zy,dy.zy).rg*2.-1.;
-  vec2 b=textureGrad(rockNormal,uv.xz,dx.xz,dy.xz).rg*2.-1.;
-  vec2 c=textureGrad(rockNormal,uv.xy,dx.xy,dy.xy).rg*2.-1.;
-  return vec3(0.,a.yx)*w.x+vec3(b.x,0.,b.y)*w.y+vec3(c,0.)*w.z;
-}
-vec3 stoneSlope(vec3 uv,vec3 w){
-  return stoneSlope(uv,w,dFdx(uv),dFdy(uv));
-}
-vec3 perturb(vec3 n,vec3 slope){
-  return normalize(n+slope-n*dot(n,slope));
-}
-`
-export const groundLighting = stoneSurface + `
-vec3 shadeGround(vec3 color, vec3 point, vec3 normal, float relief, float roughness, float exposure, float detail){
-  vec3 across=cross(dFdy(point),normal);
-  vec3 along=cross(normal,dFdx(point));
-  float areaScale=dot(dFdx(point),across);
-  vec3 gradient=across*dFdx(relief)+along*dFdy(relief);
-  if(detail<=0.) return color*daylight(normal,exposure);
-  gradient*=sign(areaScale)/max(abs(areaScale),1.0e-9);
-  vec3 bumped=normalize(normal-detail*gradient/max(1.,length(gradient)*1.8));
-
-  vec3 light=lightDirection();
-  vec3 view=normalize(cameraPosition-point);
-  vec3 halfVector=normalize(light+view);
-  float gloss=1.-roughness;
-  float highlight=pow(max(dot(bumped,halfVector),0.),mix(8.,128.,gloss*gloss));
-  float direct=exposure*max(dot(bumped,light),0.)*smoothstep(0.,.13,sun.y)*(1.-skyState.z);
-  return color*daylight(bumped,exposure)+vec3(1.,.91,.78)*highlight*gloss*gloss*direct*detail*.56;
+  vec3 pigment=texture2D(rockMap,uv.zy,2.).rgb*w.x+texture2D(rockMap,uv.xz,2.).rgb*w.y+texture2D(rockMap,uv.xy,2.).rgb*w.z;
+  float vein=smoothstep(.38,.48,pigment.g);
+  return mix(vec3(.40,.49,.64),vec3(.62,.67,.74),vein);
 }
 `
 export const meadowColor = `
@@ -237,9 +201,9 @@ uniform sampler2D fieldGrain;
 vec3 meadowTint(vec2 q,float warmth){
   float dry=textureLod(fieldGrain,(q*.052+.5)/256.,0.).r;
   float variation=textureLod(fieldGrain,(q*.31+.5)/256.,0.).r;
-  float straw=smoothstep(.48,.94,dry*.68+variation*.24+warmth*.08);
-  vec3 leaf=mix(vec3(.211,.354,.168),vec3(.366,.468,.202),variation);
-  return mix(leaf,vec3(.49,.45,.243),straw);
+  float straw=smoothstep(.62,.83,dry*.67+variation*.22+warmth*.11);
+  vec3 leaf=mix(vec3(.19,.55,.39),vec3(.51,.78,.26),smoothstep(.2,.83,variation*.43+dry*.57));
+  return mix(leaf,vec3(.86,.77,.32),straw);
 }
 `
 
@@ -268,7 +232,6 @@ export function terrain(build) {
     `
     varying vec3 p,n;
     uniform sampler2D paths,alpinePaths;
-    uniform sampler2D gravelNormal,soilNormal;
     ${meadowColor}
     #ifdef PLAYER
       varying float dampness;
@@ -276,7 +239,7 @@ export function terrain(build) {
       uniform sampler2D contactMap;
       uniform vec3 contactUV;
     #endif
-    ${groundLighting}
+    ${stoneSurface}
 
     // One uneven, raised stone per occupied cell. Fade before it becomes subpixel.
     float pebbles(vec2 q, float coverage){
@@ -296,38 +259,29 @@ export function terrain(build) {
       vec3 N=normalize(n);
       vec2 q=p.xz;
       vec3 m=land(q);
-      vec3 grass=texture2D(grassMap,q*.19).rgb;
-      vec3 earth=texture2D(soilMap,q*.29).rgb;
-      float grain=texture2D(cragMap,q*.053).g;
+      float grain=texture2D(cragMap,q*.037,1.5).g;
+      float sweep=texture2D(fieldGrain,(q*vec2(.31,.62)+.5)/256.).r;
+      float brush=texture2D(fieldGrain,(q*vec2(1.1,3.2)+.5)/256.).r;
+      float stroke=smoothstep(.48,.54,sweep*.74+brush*.26);
       vec3 weights=pow(abs(N),vec3(4.));
       weights/=dot(weights,vec3(1.));
-      vec2 rockUV=vec2(p.x+p.z*.7,p.y+p.z*.6);
-      vec3 stone=stoneColor(p*.117,weights);
-      float lichen=dot(weights,vec3(texture2D(cragMap,p.yz*.031).r,
-        texture2D(cragMap,p.xz*.031).r,texture2D(cragMap,p.xy*.031).r));
-      float fissure=texture2D(cragMap,vec2(p.x+.41*p.y,p.z-.38*p.y)*.049).r;
-      float lum=(stone.r*.58+stone.g*.42)*(.61+lichen);
-      vec3 rock=mix(vec3(.89,.88,.87)*lum,stone*.89,.35)*(.38+.62*grain+.68*fissure);
-      float shelf=texture2D(cragMap,vec2(q.x*.036+q.y*.043,p.y*.19+fissure*.23)).g;
-      rock*=.63+.81*shelf;
-      float moss=smoothstep(.49,.78,lichen*.45+grain*.33+N.y*.35)*(1.-smoothstep(55.,109.,p.y));
-      rock=mix(rock,rock*vec3(.79,.97,.55),moss);
-      float snow=smoothstep(128.,192.,p.y+(N.y-.65)*101.+(grain-.42)*198.+26.*m.b);
-      snow*=smoothstep(.15,.63,N.y+(lichen-.41)*1.12+(m.b-.46)*.47+(fissure-.4)*.32);
-      vec3 alpine=mix(rock,vec3(1.08,1.15,1.21)*(.89+.18*lum),snow);
-      float meadow=smoothstep(.17,.87,m.b+grain*.43);
-      vec3 turf=grass*mix(vec3(1.27,1.22,.88),vec3(1.86,1.48,1.22),meadow);
-      turf=mix(turf,earth*.79,smoothstep(.18,.83,m.g));
-      float steep=smoothstep(.13,.42,1.-N.y+.17*(.48-grain));
-      float cliff=max(steep,smoothstep(63.,124.,p.y+grain*49.));
-      turf*=.76+grain*.41+m.b*.18;
-      // Keep the land map and large-scale grain visible across the valley.
+      vec3 rock=stoneColor(p*.033,weights);
+      float ledge=smoothstep(.46,.58,N.y+.28*(grain-.45));
+      rock*=.86+.14*ledge+.09*stroke;
+      float moss=ledge*(1.-smoothstep(46.,115.,p.y))*smoothstep(.44,.56,grain);
+      rock=mix(rock,vec3(.37,.60,.41),moss*.66);
+      float snow=smoothstep(127.,189.,p.y+(N.y-.65)*84.+(grain-.42)*110.+18.*m.b);
+      snow*=smoothstep(.17,.46,N.y+(grain-.41)*.85);
+      vec3 alpine=mix(rock,vec3(.90,.96,1.)*(.94+.055*stroke),snow);
+      vec3 turf=meadowTint(q,m.b)*(.90+.075*stroke+.09*grain);
+      float steep=smoothstep(.135,.35,1.-N.y+.2*(.48-grain));
+      float cliff=max(steep,smoothstep(73.,128.,p.y+grain*39.));
       vec3 base=mix(turf,alpine,cliff);
-      vec3 gravel=texture2D(sandMap,q*.24).rgb*vec3(.99,1.13,1.28)*(.62+grain);
+      vec3 gravel=vec3(.90,.78,.57)*(.92+.07*stroke);
       float wet=0., trail=0., worn=0., lawn=0.;
       #ifdef PLAYER
         // Both route textures store the full footprint in alpha and wear in red.
-        vec2 trailPos=q+.75*(earth.rg-.4)+.28*(grain-.45);
+        vec2 trailPos=q+.34*(vec2(sweep,brush)-.5)+.38*(grain-.45);
         vec2 pathUV=(trailPos+vec2(448.,128.))/vec2(512.,256.);
         vec2 villagePath=texture2D(paths,pathUV).ar;
         vec2 eastUV=(trailPos+vec2(0.,${north}.))/1024.;
@@ -338,87 +292,34 @@ export function terrain(build) {
         trail=smoothstep(.08,.86,route.x+.23*(grain-.45))*smoothstep(.17,.68,p.y);
         worn=smoothstep(.06,.76,route.y);
         lawn=1.-smoothstep(32.,50.,length((q-vec2(786.,-664.))*vec2(1.,.92))+grain*6.);
-        base=mix(base,turf*vec3(1.12,1.32,.87),lawn);
+        base=mix(base,turf*vec3(1.05,1.06,1.12),lawn);
         snow*=1.-lawn;
         float area=1.-smoothstep(.85,1.,length((q-vec2(-306.,-24.))/vec2(116.,96.)));
         float village=1.-smoothstep(.6,1.,length((q-vec2(-36.,52.))/vec2(95.,88.)));
-        base*=mix(vec3(1.),vec3(.96,1.13,.89),max(area,village)*(1.-cliff));
-        wet=smoothstep(.02,.86,dampness*(.74+.34*earth.g+.26*grain));
+        base*=mix(vec3(1.),vec3(1.11,1.04,.92),max(area,village)*(1.-cliff));
+        wet=smoothstep(.02,.86,dampness*(.84+.24*sweep+.26*grain));
         float cover=max(1.-cliff,lawn)*(1.-trail)*(1.-wet);
-        float viewRange=distance(cameraPosition,p);
-        float fibre=texture2D(fieldGrain,q*vec2(.076,.047),-.65).r;
-        float tips=textureLod(fieldGrain,q*.013,smoothstep(32.,165.,viewRange)*1.8).r;
-        float rootShade=mix(.69,.94,smoothstep(4.,25.,viewRange));
-        vec3 field=meadowTint(q,m.b)*rootShade*(.15+.47*grain+.74*fibre+.43*tips);
-        base=mix(base,field,cover*(1.-.55*m.g)*.94);
-        vec3 litter=earth*vec3(.93,.96,.89)*(.73+.63*grain);
-        base=mix(base,litter,cover*min(1.,canopy.x*.86+m.g*.57));
-        m.r*=1.-(.20*canopy.x+.27*canopy.y);
-        base*=1.-.14*canopy.x;
+        vec3 litter=mix(vec3(.22,.46,.36),vec3(.55,.54,.31),stroke*.58+grain*.31);
+        base=mix(base,litter,cover*min(1.,canopy.x*.71+m.g*.61));
+        m.r*=1.-(.16*canopy.x+.19*canopy.y);
         m.r*=sunshine(p+N*.17)*(1.-shade(p));
       #endif
       float beach=(1.-smoothstep(.27,1.25,p.y+.8*(grain-.45)))*(1.-steep);
       base=mix(base,gravel,beach);
-      vec3 tread=mix(gravel*vec3(1.04,1.,.94),earth,.26+.37*smoothstep(.28,.67,grain));
-      float highTrail=smoothstep(72.,108.,p.y);
-      tread=mix(tread,mix(rock,vec3(.39,.31,.24),.62)*(.86+grain*.33),highTrail);
-      vec3 shoulder=mix(gravel*vec3(1.16,.98,.84),rock,.18+.34*highTrail);
-      base=mix(base,mix(shoulder,tread,worn),trail);
-
-      float mud=wet*(1.-steep);
-      base=mix(base,rock,wet*steep);
-      vec3 silt=mix(earth*vec3(.82,.68,.55),gravel*.62,.28);
-      base=mix(base,silt,mud)*mix(1.,.73,wet);
-      snow*=1.-max(trail,wet);
-      float edge=trail*(1.-worn);
-      float exposedRock=max(steep,cliff*(1.-lawn))*(1.-max(trail,snow));
-      float detail=(1.-smoothstep(11.,48.,distance(p,cameraPosition)))*(1.-mirrorPass);
-      float resolved=1.-smoothstep(.018,.066,length(fwidth(q)));
-      // Keep derivatives outside the distance branch for correct mip selection.
-      vec2 dx=dFdx(q), dy=dFdy(q);
-      vec2 rockDx=dFdx(rockUV), rockDy=dFdy(rockUV);
-      float chips=0., stoneGrain=.46;
-      vec3 grit=vec3(.5);
-      if(detail>0.){
-        if(resolved*(edge+mud)>0.){
-          chips=resolved*pebbles(q+.07*earth.rg,edge*(.52+.47*grain)+.18*mud);
-        }
-        grit=textureGrad(sandMap,q*.81,dx*.81,dy*.81).rgb;
-        stoneGrain=textureGrad(rockMap,rockUV*.54,rockDx*.54,rockDy*.54).g;
-      }
-      float loose=max(edge,.36*beach)*(1.-mud);
-      base*=1.+detail*((grit.g-.5)*(.21*trail+.54*loose)+.47*(stoneGrain-.46)*exposedRock);
-      base=mix(base,mix(vec3(.25,.22,.18),vec3(.63,.58,.49),grit.r),chips*detail);
-
-      float depth=(1.-smoothstep(32.,115.,distance(p,cameraPosition)))*(1.-mirrorPass);
-      vec3 stoneDx=dFdx(p)*.117, stoneDy=dFdy(p)*.117;
-      if(depth>0.){
-        vec2 gritSlope=textureGrad(gravelNormal,q*.24,dx*.24,dy*.24).rg*2.-1.;
-        vec2 dirtSlope=textureGrad(soilNormal,q*.29,dx*.29,dy*.29).rg*2.-1.;
-        vec2 pathSlope=mix(dirtSlope,gritSlope,max(trail,beach)*.76);
-        vec3 slope=vec3(pathSlope.x,0.,pathSlope.y)*(.25+.78*trail+.39*beach+.48*m.g);
-        if(exposedRock>.001) slope=mix(slope,stoneSlope(p*.117,weights,stoneDx,stoneDy)*1.18,exposedRock);
-        N=perturb(N,slope*depth*(1.-snow)*(.96-.58*wet));
-        float shadeRelief=clamp(.85+.24*N.y-.27*length(pathSlope),.64,1.06);
-        base*=mix(1.,shadeRelief,depth*trail*(1.-m.r));
-      }
-      base*=1.+detail*(trail*.56+mud*.4+beach*.37)*(grit.g-.42);
-      float relief=(stoneGrain-.46)*.015*exposedRock;
-      relief+=(grit.g-.5)*(.003*trail+.009*loose)+.008*chips;
-      relief+=(earth.g-.42)*.004*mud;
-      float roughness=mix(.92,.71,exposedRock);
-      roughness=mix(roughness,.88-.28*worn,trail);
-      roughness=mix(roughness,.27,wet);
-      roughness=clamp(roughness+.16*(grit.r-.5),.2,.98);
-      vec3 lit=shadeGround(base,p,N,relief,roughness,m.r,detail)*(1.-m.g*.41);
-      float skylight=(1.-m.r)*skyState.x*(1.-skyState.z*.7);
-      lit+=base*vec3(.145,.154,.17)*skylight*max(trail,.25*m.g)*(1.-wet);
-      lit=mix(lit,vec3(.93,.96,1.),snow*.22);
+      vec3 tread=mix(vec3(.71,.49,.30),vec3(.91,.72,.44),.53*worn+.25*sweep+.14*stroke);
+      tread=mix(tread,vec3(.68,.64,.59),smoothstep(75.,144.,p.y)*.74);
+      base=mix(base,tread,trail);
+      base=mix(base,mix(gravel*.81,rock,steep),wet);
+      float detail=1.-smoothstep(7.,28.,distance(p,cameraPosition));
+      float chips=pebbles(q*.36+.09*brush,trail*(1.-worn)*.32+.05*trail);
+      base=mix(base,mix(vec3(.61,.46,.32),vec3(.96,.85,.66),sweep),chips*detail);
+      vec3 lit=base*daylight(N,m.r)*(1.-m.g*.15);
+      lit+=vec3(.04,.05,.09)*(1.-m.r);
       #ifdef PLAYER
         float nearView=1.-smoothstep(17.,25.,distance(cameraPosition.xz,q));
         if(nearView>0.) lit*=1.-nearView*textureLod(contactMap,(q-contactUV.xy)*contactUV.z,0.).r;
       #endif
-      lit=lit/(1.+max(vec3(0.),lit-.79)*.86);
+      lit=lit/(1.+max(vec3(0.),lit-.88)*.59);
       gl_FragColor=vec4(air(lit,p),1.);
     }`,
   )
@@ -482,15 +383,15 @@ export function sky() {
       float y=asin(clamp(d.y,0.,1.));
       float az=atan(d.z,-d.x)/6.283185;
       float day=skyState.x, dusk=skyState.y, cloud=skyState.z;
-      vec2 uvSky=vec2(fract(.612+az+.00005*clockTime),smoothstep(0.,.55,y)*(-.12)+y*.71+.006);
-      vec3 photo=textureLod(skyMap,uvSky,0.).rgb;
-      // Lift the blue sky toward the horizon, retaining cloud texture in the highlights.
-      vec3 skyBlue=mix(vec3(.87,.9,.935),vec3(.367,.629,.865),smoothstep(.02,.68,y));
-      float cloudCover=smoothstep(.78,.97,photo.r);
-      vec3 calibrated=mix(skyBlue,vec3(.96,.98,1.),cloudCover);
-      photo=mix(photo,calibrated*(.84+.22*photo),.24+.27*lowSun);
+      vec2 uvSky=vec2(az+.61+.00034*clockTime,y*.72);
+      vec2 wisps=texture2D(waveMap,uvSky*vec2(22.,4.)+.001*clockTime).rg-.5;
+      vec2 bank=texture2D(skyMap,uvSky+wisps*vec2(.0012,.004)).rg;
+      float cover=smoothstep(.22,.79,bank.r);
+      vec3 skyBlue=mix(vec3(.65,.895,1.),vec3(.105,.485,.945),smoothstep(.0,.87,y));
+      vec3 silver=mix(vec3(.68,.83,1.),vec3(1.,.99,.95),smoothstep(.25,.70,bank.g));
+      vec3 photo=mix(skyBlue,silver,cover);
       vec3 night=mix(vec3(.105,.17,.295),vec3(.012,.026,.084),smoothstep(0.,1.,y));
-      night+=photo*.078+stars(d)*smoothstep(.02,.25,y)*.92;
+      night+=silver*.105*cover+stars(d)*smoothstep(.02,.25,y)*.92*(1.-cover);
       float moon=length(d+sun);
       night+=vec3(.76,.875,1.)*(1.-smoothstep(.022,.024,moon)+.24*exp(-moon*12.));
       vec3 c=mix(night,photo,day);
@@ -498,7 +399,7 @@ export function sky() {
       vec3 sunset=mix(vec3(1.,.48,.23),vec3(.26,.247,.45),smoothstep(0.,.61,y));
       c=mix(c,sunset*(.56+.57*photo),dusk*(.68+.28*halo));
       c+=vec3(1.,.79,.49)*(.21*pow(halo,20.)+.52*pow(halo,490.)+pow(halo,8000.))*day;
-      vec3 clouds=(.23+photo*.62)*vec3(.84,.92,1.)*lightTint;
+      vec3 clouds=mix(vec3(.33,.45,.65),vec3(.71,.79,.88),.32+.48*bank.g)*lightTint;
       c=mix(c,clouds,cloud);
       vec3 highlights=max(c-.79,vec3(0.));
       vec3 rolled=min(c,vec3(.79))+.225*(1.-exp(-highlights/.225));
