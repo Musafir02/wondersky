@@ -1,3 +1,4 @@
+import { clearSight, shapeSights, mill, garden } from './sights.js'
 import { clearEast, plantBlackpine } from './blackpine.js'
 import { eastPath } from './east-paths.js'
 import { inMeadow } from './alpine.js'
@@ -30,6 +31,8 @@ export const houses = [
   [-18, 17, 7, 9, -.4, 1],
 ]
 export const roads = [
+  [[-32, 10], [-28, 6], [mill.x + 2, mill.z + 3]],
+  [[-145, 15], [-140, 27], [garden.x + 6, garden.z - 5]],
   [[-12, 104], [-17, 84], [-14, 64], [-12, 56], [-18, 48], [-24, 45], [-34, 41], [-38, 28], [-32, 10], [-48, -11], [-90, -22], [-126, -44], [-160, -67]],
   [[64, 85], [57, 61], [49, 56], [-14, 56], [-30, 57], [-42, 54], [-55, 59], [-80, 52], [-118, 25], [-145, 15], [-164, -9], [-183, -24], [-313, -24]],
   [[-42, 54], [-45, 49]],
@@ -138,6 +141,7 @@ export function sculptRegions(field) {
       field[i] = Math.round(y * 64)
     }
   }
+  shapeSights(field)
   return { data: pathMask, width, depth }
 }
 
@@ -148,6 +152,7 @@ export function pathAt(x, z) {
 }
 
 export function clearRegion(x, z) {
+  if (clearSight(x, z)) return true
   if (x > 51) return clearEast(x,z) || inMeadow(x, z) || eastPath(x, z) > 0 ||
     eastPath(x-2, z) > 0 || eastPath(x+2, z) > 0 || eastPath(x, z-2) > 0 || eastPath(x, z+2) > 0
   if (x < -448 || x > 64 || z < -128 || z > 128) return false

@@ -1,3 +1,4 @@
+import { beacon } from '../game/sights.js'
 import { orchard } from './orchard.js'
 import { conifers } from './conifers.js'
 import * as T from 'three'
@@ -202,6 +203,10 @@ export function plants(game = false, solids) {
     [-9, 44, 9, jade], [-33, 32, 12, honey], [-69, 51, 10, lime],
     [-20, 26, 8, rose], [54, 48, 11, lime], [62, 62, 8, honey],
   ]
+  for (const [u,v,h,tone] of [[-22,-3,9,jade],[-16,3,12,lime],[-19,11,7,honey],
+    [18,-8,9,lime],[22,-3,7,jade],[9,16,10,honey],[11,21,8,jade]]) {
+    orchardTrees.push([beacon.x+u, beacon.z+v, h, tone])
+  }
   for (const [x, z, h] of orchardTrees) {
     const y = height(x, z)
     solids?.push({ x, z, r: h * .033, bottom: y - .34, top: y + .45 * h })
@@ -391,6 +396,23 @@ export function rocks(colliders, contacts) {
     }
   }
   if (colliders) {
+    // Low outcrops leave gaps on the north and south shore for swimmers.
+    const shore = []
+    for (let i = 0; i < 96; i++) {
+      const angle = i * 2.4
+      if (Math.abs(Math.sin(angle)) < .28 || Math.cos(angle-.58) < -.91) continue
+      const radius = 35 + random() * 11
+      const x = beacon.x + Math.sin(angle) * radius
+      const z = beacon.z + Math.cos(angle) * radius * 1.27
+      const size = .48 + random() * 1.67
+      o.position.set(x, height(x,z) - .29 * size, z)
+      o.scale.set(1.36 * size, 1.18 * size, size)
+      o.rotation.set(.15,angle,.28)
+      o.updateMatrix()
+      shore.push(o.matrix.clone())
+      colliders.push({ x, z, r:size, top:o.position.y + .81 * size })
+    }
+    bins.set('island', shore)
     for (const matrices of bins.values()) {
       const mesh = new T.InstancedMesh(geom, mat, matrices.length)
       matrices.forEach((m, i) => mesh.setMatrixAt(i, m))

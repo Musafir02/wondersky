@@ -53,7 +53,7 @@ export const trails = [
     x: -71,
     z: 248,
     entry: [-99, 238, 2.46],
-    pitch: -.08,
+    pitch: -.026,
     note: 'Head southeast to the bluff where the river meets the sea.',
   },
   {
