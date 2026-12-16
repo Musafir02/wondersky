@@ -98,21 +98,6 @@ export function plantBlackpine(planted, height, clear) {
 }
 
 export function drawBlackpine(ctx) {
-  ctx.fillStyle = '#234e3b'
-  ctx.beginPath()
-  ctx.ellipse(279,92,173,65,0,0,2*Math.PI)
-  ctx.fill()
-  ctx.fillStyle = '#308e97'
-  ctx.beginPath()
-  ctx.ellipse(310,257,140,89,0,0,2*Math.PI)
-  ctx.fill()
-  ctx.fillRect(248,69,25,120)
-  ctx.fillStyle = '#799454'
-  for (const [x,z,r] of [...islets,[361,259,18]]) {
-    ctx.beginPath()
-    ctx.arc(x,z,r,0,2*Math.PI)
-    ctx.fill()
-  }
   for (const leg of eastLegs) {
     ctx.strokeStyle = leg === homeWalk ? '#ffe1a4' : '#ff8b78'
     ctx.beginPath()

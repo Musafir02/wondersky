@@ -64,7 +64,7 @@ async function play() {
   const castShadow = shadowPass(renderer, scene, hiker.avatar)
   const wing = makeGlider(hiker.avatar, hiker.grip)
   const route = survey(scene)
-  const hud = await setupHud(game, route, asset, climate)
+  const hud = setupHud(game, route, climate)
   const audio = soundscape()
   const { player } = game
   const clock = new T.Clock()

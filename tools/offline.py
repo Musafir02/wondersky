@@ -17,6 +17,9 @@ css = next((dist / 'assets').glob('index-*.css')).read_text(encoding="utf8")
 assets = {}
 for path in sorted((dist / 'maps').iterdir()):
     name = path.name
+    # Only pack assets requested by the compiled game.
+    if path.suffix not in ('.bin', '.glb') and name not in js:
+        continue
     if name == 'height.bin':
         # Separate low and high bytes of the signed altitude deltas.
         data = np.fromfile(path, '<i2')
@@ -27,7 +30,7 @@ for path in sorted((dist / 'maps').iterdir()):
         payload = gzip.compress(path.read_bytes(), mtime=0)
     else:
         im = Image.open(path)
-        limits = {'sky.jpg': 3072, 'fir.png': 1792, 'light.png': 1536, 'chart.webp': 1024}
+        limits = {'fir.png': 1792, 'light.png': 1536}
         size = limits.get(name, 896)
         im.thumbnail((size, size), Image.Resampling.LANCZOS)
         buf = io.BytesIO()
