@@ -1,3 +1,4 @@
+import { cameraView } from './visibility.js'
 import { beacon } from '../game/sights.js'
 import { orchard } from './orchard.js'
 import { conifers } from './conifers.js'
@@ -185,7 +186,7 @@ function deadfall(x, z, angle, length, radius) {
   return new T.Matrix4().compose(center, rotation, scale)
 }
 
-export function plants(game = false, solids) {
+export function plants(game = false, solids, cull) {
   const { canopyAt, stamp } = forestFloor()
   const scatter = groundCover(game, canopyAt)
   const trees = []
@@ -245,7 +246,7 @@ export function plants(game = false, solids) {
       if (log) cell(a, b).logs.push(log)
     }
   }
-  orchard(orchardTrees)
+  orchard(orchardTrees, cull)
   const roots = new Float32Array(trees)
   const updateUnderstory = understory(game, canopyAt, stamp, solids)
   const foliage = foliageMaterial(game)
@@ -267,7 +268,6 @@ export function plants(game = false, solids) {
   const stems = new T.InstancedMesh(trunk, wood, 4096)
   const logs = new T.InstancedMesh(new T.CylinderGeometry(.66, 1, 1, 7), wood, 256)
   const shadows = new T.InstancedMesh(trunk, new T.MeshDepthMaterial({ side: T.DoubleSide }), stems.instanceMatrix.count)
-  shadows.instanceMatrix = stems.instanceMatrix
   shadows.layers.set(4)
   shadows.frustumCulled = false
   if (game) scene.add(shadows)
@@ -277,16 +277,23 @@ export function plants(game = false, solids) {
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
     scene.add(mesh)
   }
+  // The depth pass must retain trunks outside the player's view.
+  stems.count = logs.count = 0
+  const captureStems = cull?.(stems)
+  const captureLogs = cull?.(logs)
   const transform = new T.Matrix4()
+  const cameraChanged = cameraView()
   let lastX, lastZ
   return function update() {
+    const view = cameraChanged(camera)
+    if (!view) return
     const u = Math.floor(camera.position.x / 8), v = Math.floor(camera.position.z / 8)
     const changed = lastX !== u || lastZ !== v
-    scatter(u, v, changed)
+    scatter(u, v, changed, view)
+    updateUnderstory(u, v, view)
     if (!changed) return branches.update(false)
     lastX = u
     lastZ = v
-    updateUnderstory(u, v)
     branches.reset()
     stems.count = logs.count = 0
     for (let i = u - radiusCells; i <= u + radiusCells; i++) {
@@ -312,12 +319,19 @@ export function plants(game = false, solids) {
       }
     }
     branches.update(true)
-    shadows.count = stems.count
-    stems.instanceMatrix.needsUpdate = logs.instanceMatrix.needsUpdate = true
+    if (game) {
+      shadows.count = stems.count
+      shadows.instanceMatrix.array.set(stems.instanceMatrix.array.subarray(0, stems.count * 16))
+      shadows.instanceMatrix.needsUpdate = true
+    }
+    if (cull) {
+      captureStems()
+      captureLogs()
+    } else stems.instanceMatrix.needsUpdate = logs.instanceMatrix.needsUpdate = true
   }
 }
 
-export function rocks(colliders, contacts) {
+export function rocks(colliders, contacts, cull) {
   const random = mulberry32(900)
   const geom = new T.DodecahedronGeometry(1, 1)
   const pos = geom.attributes.position
@@ -417,8 +431,8 @@ export function rocks(colliders, contacts) {
       const mesh = new T.InstancedMesh(geom, mat, matrices.length)
       matrices.forEach((m, i) => mesh.setMatrixAt(i, m))
       mesh.layers.enable(3)
-      mesh.computeBoundingSphere()
       scene.add(mesh)
+      cull?.(mesh)
     }
     return
   }

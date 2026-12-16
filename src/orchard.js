@@ -51,7 +51,7 @@ function foliage(random) {
     }`)
 }
 
-export function orchard(trees) {
+export function orchard(trees, cull) {
   const random = mulberry32(387)
   const bark = shader(`
     varying vec3 p,n;
@@ -115,4 +115,7 @@ export function orchard(trees) {
   }
   stems.layers.enable(3)
   scene.add(stems, sprays, shade)
+  cull?.(stems)
+  cull?.(sprays, .1) // Leaf billboards sway up to 8.5 cm.
+  cull?.(shade)
 }

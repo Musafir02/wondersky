@@ -1,3 +1,4 @@
+import { plantCell } from './visibility.js'
 import * as T from 'three'
 import { camera, height, meadowColor, scene, shader, uniforms } from './world.js'
 import { hash32, lerp, mulberry32 } from './core.js'
@@ -280,21 +281,9 @@ function grassBatch(capacity, layer, game, bladeCount) {
   mesh.frustumCulled = false
   scene.add(mesh)
   return {
-    append(chunk) {
-      buffer.array.set(chunk, geometry.instanceCount * 8)
-      geometry.instanceCount += chunk.length / 8
-    },
-    appendVisible(chunk, view, bounds) {
-      for (let k = 0; k < chunk.length; k += 8) {
-        const x = chunk[k], y = chunk[k + 1], z = chunk[k + 2], h = chunk[k + 3]
-        bounds.center.set(x, y, z)
-        if (bounds.center.distanceToSquared(camera.position) >= 64) continue
-        bounds.center.y += h * .5
-        bounds.radius = h * 1.42
-        if (!view.intersectsSphere(bounds)) continue
-        const target = geometry.instanceCount++ * 8
-        for (let n = 0; n < 8; n++) buffer.array[target + n] = chunk[k + n]
-      }
+    append(data, index) {
+      const target = geometry.instanceCount++ * 8
+      for (let n = 0; n < 8; n++) buffer.array[target + n] = data[index + n]
     },
     reset() {
       geometry.instanceCount = 0
@@ -402,32 +391,48 @@ export function groundCover(game, canopyAt) {
   const tufts = grassBatch(capacity, 'tufts', game)
   const low = grassBatch(25 * density, 'short', game)
   const detail = grassBatch(9 * density, 'blades', game, compact ? 9 : 23)
-  const nearby = []
-  const view = new T.Frustum()
-  const projection = new T.Matrix4()
   const bounds = new T.Sphere()
   function stream(u, v) {
-    tufts.reset()
-    low.reset()
-    nearby.length = 0
-    for (const { i, j, distance, count } of offsets) {
+    for (const tile of offsets) {
+      const { i, j, count } = tile
       const key = ((u + i) * 512 + v + j) * (density + 1) + count
-      const chunk = cache.get(key) ?? scatter(u + i, v + j, side, canopyAt, count)
+      const cell = cache.get(key) ?? plantCell(scatter(u + i, v + j, side, canopyAt, count), 8, 6)
       cache.delete(key)
-      cache.set(key, chunk)
-      tufts.append(chunk)
-      if (distance < 16) low.append(chunk)
-      if (distance === 0) nearby.push(chunk)
+      cache.set(key, cell)
+      tile.cell = cell
     }
     while (cache.size > offsets.length * 1.5) cache.delete(cache.keys().next().value)
+  }
+  return function update(u, v, changed, view) {
+    if (changed) stream(u, v)
+    tufts.reset()
+    low.reset()
+    detail.reset()
+    for (const { cell, distance } of offsets) {
+      const { box, data } = cell
+      if (!data.length || !view.intersectsBox(box)) continue
+      for (let i = 0; i < data.length; i += 8) {
+        bounds.center.fromArray(data, i)
+        const d2 = bounds.center.distanceToSquared(camera.position)
+        // Conservative outer edges of the three seed bands in the vertex shader.
+        const seed = data[i + 4]
+        const far = seed < .04 ? 96 : seed < .2 ? 40 : 24
+        if (d2 > far * far) continue
+        const h = data[i + 3]
+        bounds.center.y += h * .5
+        // Cards widen in the distance. Near the player allow for bending on slopes.
+        bounds.radius = 1.65 + h * 2
+        if (!view.intersectsSphere(bounds)) continue
+        tufts.append(data, i)
+        if (distance < 16 && d2 < 256 && data[i + 5] < 3) low.append(data, i)
+        if (distance === 0 && d2 < 64) {
+          bounds.radius = h * 1.42
+          if (view.intersectsSphere(bounds)) detail.append(data, i)
+        }
+      }
+    }
     tufts.upload()
     low.upload()
-  }
-  return function update(u, v, changed) {
-    if (changed) stream(u, v)
-    view.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
-    detail.reset()
-    for (const chunk of nearby) detail.appendVisible(chunk, view, bounds)
     detail.upload()
   }
 }

@@ -1,3 +1,4 @@
+import { instanceCulling } from '../src/visibility.js'
 import { landmarks } from './landmarks.js'
 import { eastScenery } from './east-scenery.js'
 import { alpineScenery } from './alpine-scenery.js'
@@ -52,10 +53,11 @@ async function play() {
   const reflect = water(renderer, true)
   const solids = []
   const brush = vegetationContact(uniforms)
-  const cover = plants(true, solids)
+  const cull = instanceCulling(scene)
+  const cover = plants(true, solids, cull)
   const contacts = groundContacts()
-  rocks(solids, contacts)
-  makeGorge(solids)
+  rocks(solids, contacts, cull)
+  makeGorge(solids, cull)
   alpineScenery(solids)
   eastScenery(solids)
   const animateLandmarks = landmarks(solids, contacts)

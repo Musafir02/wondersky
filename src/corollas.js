@@ -90,9 +90,8 @@ export function corollas(capacity, game) {
   scene.add(mesh)
   return {
     reset() { geometry.instanceCount = 0 },
-    append(flowers) {
-      roots.array.set(flowers,geometry.instanceCount*4)
-      geometry.instanceCount += flowers.length/4
+    append(data, i) {
+      roots.setXYZW(geometry.instanceCount++, data[i], data[i+1], data[i+2], data[i+3])
     },
     upload() {
       roots.clearUpdateRanges()
