@@ -177,7 +177,8 @@ export function water(renderer, game = false) {
   return function reflect() {
     reverse.copy(camera)
     const alpine = camera.position.x > 380 && camera.position.z < -390
-    reverse.position.y = (alpine ? 2 * basin.level : 0) - camera.position.y
+    reverse.userData.reflectionFloor = alpine ? basin.level : 0
+    reverse.position.y = reverse.userData.reflectionFloor * 2 - camera.position.y
     reverse.rotation.x *= -1
     reverse.layers.disable(1)
     uniforms.mirrorPass.value = 1

@@ -313,7 +313,7 @@ export function understory(game, canopyAt, stamp, solids) {
         const key = i * 256 + j
         const group = groves.get(key)
         const ring = Math.max(Math.abs(i - x), Math.abs(j - z))
-        if (group) cells.push({ data: group, layers: ring <= 3 ? 3 : 1 })
+        if (group) cells.push({ ...plantCell(group, 4, 5.5), layers: ring <= 3 ? 3 : 1 })
         if (ring > 3) continue
         const flowers = cache.get(key) ?? plantCell(blooms(i, j, canopyAt), 4, 2.5)
         cache.delete(key)
@@ -323,7 +323,7 @@ export function understory(game, canopyAt, stamp, solids) {
     }
     while (cache.size > 81) cache.delete(cache.keys().next().value)
   }
-  return function update(u, v, view) {
+  return function update(u, v, view, hidden) {
     const x = Math.floor(u / 2), z = Math.floor(v / 2)
     if (x !== lastX || z !== lastZ) stream(x, z)
     lastX = x
@@ -331,7 +331,7 @@ export function understory(game, canopyAt, stamp, solids) {
     close.reset()
     let count = 0
     for (const { data, box, layers, near } of cells) {
-      if (box && !view.intersectsBox(box)) continue
+      if (!view.intersectsBox(box) || hidden?.(box)) continue
       // Preserve original draw order for overlapping alpha-to-coverage cards.
       for (let layer = 0; layer < layers; layer++) {
         for (let i = 0; i < data.length; i += 4) {
@@ -339,12 +339,12 @@ export function understory(game, canopyAt, stamp, solids) {
           const flower = kind < 4
           bounds.center.fromArray(data, i)
           const d2 = bounds.center.distanceToSquared(camera.position)
-          const far = flower ? 47.1 : layer ? 41.1 : 119.1
-          if (d2 > far * far) continue
+          const far = flower ? 40 + 7 * (kind % 1) : layer ? 41 : 119
+          if (d2 > (far + .01) ** 2 || d2 < .649 ** 2) continue
           bounds.radius = flower ? 2.5 : kind >= 6 ? 5.5 : 2.8
           if (!view.intersectsSphere(bounds)) continue
           roots.setXYZW(count++, data[i], data[i+1], data[i+2], kind + layer * 8)
-          if (near && d2 < 16.1 ** 2) close.append(data, i)
+          if (near && d2 < 16.01 ** 2) close.append(data, i)
         }
       }
     }

@@ -271,5 +271,5 @@ export function makeGorge(solids, cull) {
   brokenBridge(group, random, solids)
   waterfall(group, random, stones)
   scene.add(group)
-  for (const mesh of group.children) if (mesh.isInstancedMesh) cull(mesh)
+  for (const mesh of group.children) if (mesh.isInstancedMesh) cull?.(mesh, { rocks: true })
 }

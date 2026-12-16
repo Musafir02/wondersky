@@ -145,10 +145,10 @@ export function sculptRegions(field) {
   return { data: pathMask, width, depth }
 }
 
-export function pathAt(x, z) {
-  if (x > 51) return eastPath(x, z)
-  if (!pathMask || x < -448 || x >= 64 || z < -128 || z >= 128) return 0
-  return pathMask[(Math.floor(x * 2 + 896) + Math.floor(z * 2 + 256) * width) * 4 + 3] / 255
+export function pathAt(x, z, paths = pathMask, east) {
+  if (x > 51) return eastPath(x, z, east)
+  if (!paths || x < -448 || x >= 64 || z < -128 || z >= 128) return 0
+  return paths[(Math.floor(x * 2 + 896) + Math.floor(z * 2 + 256) * width) * 4 + 3] / 255
 }
 
 export function clearRegion(x, z) {

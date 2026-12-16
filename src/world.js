@@ -3,7 +3,7 @@ import * as T from 'three'
 import { gradePaths, north } from '../game/east-paths.js'
 import { sculptBlackpine } from '../game/blackpine.js'
 import { sculptAlpine, lake } from '../game/alpine.js'
-import { clamp, lerp } from './core.js'
+import { sampleHeight } from './core.js'
 import { sculptRegions, clearRegion, regionalForest } from '../game/regions.js'
 import { sculptGorge, clearGorge, inGorge } from '../game/gorge-terrain.js'
 
@@ -75,18 +75,7 @@ export async function load(asset = (name) => '/maps/' + name) {
   forest = regionalForest(forest.subarray(0, count), height)
 }
 export function height(x, z) {
-  const u = clamp(x + 1024, 0, 2047.999),
-    v = clamp(z + 1024, 0, 2047.999)
-  const i = Math.floor(u) + Math.floor(v) * 2049
-  const a = u % 1,
-    b = v % 1
-  return (
-    lerp(
-      lerp(heightField[i], heightField[i + 1], a),
-      lerp(heightField[i + 2049], heightField[i + 2050], a),
-      b,
-    ) / 64
-  )
+  return sampleHeight(heightField, x, z)
 }
 export const regionalLight = `
 // Hardware depth comparisons interpolate four neighbouring texels per tap.

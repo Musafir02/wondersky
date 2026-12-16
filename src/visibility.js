@@ -16,9 +16,11 @@ export function cameraView() {
   const previous = new T.Matrix4()
   const projection = new T.Matrix4()
   const view = new T.Frustum()
-  return camera => {
+  let previousKey
+  return (camera, key) => {
     projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
-    if (previous.equals(projection)) return null
+    if (key === previousKey && previous.equals(projection)) return null
+    previousKey = key
     previous.copy(projection)
     return view.setFromProjectionMatrix(projection)
   }
@@ -27,7 +29,7 @@ export function cameraView() {
 // Three updates the camera matrices before this callback and uploads the instance
 // attributes afterwards. Rebuild from the full set for each camera, never from
 // the previous pass (a reflection can see objects behind the main camera).
-export function instanceCulling(scene) {
+export function instanceCulling(scene, occlusion) {
   const batches = []
   const projection = new T.Matrix4()
   const view = new T.Frustum()
@@ -35,67 +37,101 @@ export function instanceCulling(scene) {
   scene.onBeforeRender = function (renderer, world, camera, target) {
     previous.call(this, renderer, world, camera, target)
     view.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+    const hidden = occlusion?.(camera)
     for (const batch of batches) {
-      if (camera.layers.test(batch.mesh.layers)) batch.select(view)
+      if (camera.layers.test(batch.mesh.layers)) batch.select(view, projection, camera, hidden)
     }
   }
-  return function register(mesh, padding = 0) {
-    const capacity = mesh.instanceMatrix.count
-    const matrices = new Float32Array(capacity * 16)
-    const colors = mesh.instanceColor && new Float32Array(capacity * 3)
-    const bounds = new Float32Array(capacity * 4)
+  return function register(mesh, { padding = 0, rocks = false, branches = false } = {}) {
+    const geometry = mesh.geometry
+    const pine = !mesh.isInstancedMesh
+    const attributes = pine ? [geometry.getAttribute('root')] : [mesh.instanceMatrix, mesh.instanceColor].filter(Boolean)
+    const capacity = attributes[0].count
+    const buffers = attributes.map(attribute => {
+      attribute.setUsage(T.DynamicDrawUsage)
+      return { attribute, source: new Float32Array(attribute.array.length) }
+    })
+    const bounds = new Float32Array(capacity * 6)
     const visible = new Int32Array(capacity)
-    const sphere = new T.Sphere()
     const group = new T.Box3()
     const box = new T.Box3()
+    const sphere = new T.Sphere()
     const matrix = new T.Matrix4()
-    let count = 0
-    mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
-    mesh.instanceColor?.setUsage(T.DynamicDrawUsage)
-    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox()
-    // We test the full group and each member below, including displaced leaves.
+    const selections = new WeakMap()
+    let current, revision = 0, count = 0
+    if (!pine && !geometry.boundingBox) geometry.computeBoundingBox()
     mesh.frustumCulled = false
     function capture() {
+      revision++
       mesh.updateWorldMatrix(true, false)
-      count = mesh.count
-      matrices.set(mesh.instanceMatrix.array.subarray(0, count * 16))
-      if (colors) colors.set(mesh.instanceColor.array.subarray(0, count * 3))
-      visible.fill(-1)
+      count = pine ? geometry.instanceCount : mesh.count
+      for (const { attribute, source } of buffers) {
+        source.set(attribute.array.subarray(0, count * attribute.itemSize))
+      }
+      visible.fill(-1, 0, count)
       group.makeEmpty()
+      const data = buffers[0].source
       for (let i = 0; i < count; i++) {
-        matrix.fromArray(matrices, i * 16).premultiply(mesh.matrixWorld)
-        box.copy(mesh.geometry.boundingBox).applyMatrix4(matrix).getBoundingSphere(sphere)
-        sphere.radius += padding
-        sphere.center.toArray(bounds, i * 4)
-        bounds[i * 4 + 3] = sphere.radius
-        group.union(sphere.getBoundingBox(box))
+        if (pine) {
+          const k = i * 4, x = data[k], z = data[k + 1], h = data[k + 2], y = Math.floor(data[k + 3]) / 64
+          const radius = branches ? .42 * h + .42 : .35 * h
+          box.min.set(x - radius, branches ? y - .24 * h - .42 : y, z - radius)
+          box.max.set(x + radius, y + h * (branches ? 1.12 : 1), z + radius)
+        } else {
+          matrix.fromArray(data, i * 16).premultiply(mesh.matrixWorld)
+          box.copy(geometry.boundingBox).applyMatrix4(matrix)
+          if (padding) {
+            box.getBoundingSphere(sphere)
+            sphere.radius += padding
+            sphere.getBoundingBox(box)
+          }
+        }
+        box.min.toArray(bounds, i * 6)
+        box.max.toArray(bounds, i * 6 + 3)
+        group.union(box)
       }
     }
-    function select(frustum) {
-      let n = 0, first = count
-      if (count && frustum.intersectsBox(group)) {
-        for (let i = 0; i < count; i++) {
-          sphere.center.fromArray(bounds, i * 4)
-          sphere.radius = bounds[i * 4 + 3]
-          if (!frustum.intersectsSphere(sphere)) continue
-          if (visible[n] !== i) {
-            visible[n] = i
-            first = Math.min(first, n)
-            for (let k = 0; k < 16; k++) mesh.instanceMatrix.array[n * 16 + k] = matrices[i * 16 + k]
-            if (colors) {
-              for (let k = 0; k < 3; k++) mesh.instanceColor.array[n * 3 + k] = colors[i * 3 + k]
-            }
+    function select(frustum, projection, camera, hidden) {
+      let selection = selections.get(camera)
+      if (!selection) {
+        selection = { view: new T.Matrix4(), ids: new Int32Array(capacity) }
+        selections.set(camera, selection)
+      }
+      if (selection.revision !== revision || selection.hidden !== hidden || !selection.view.equals(projection)) {
+        selection.revision = revision
+        selection.hidden = hidden
+        selection.view.copy(projection)
+        selection.length = 0
+        if (count && frustum.intersectsBox(group) && !hidden?.(group)) {
+          for (let i = 0; i < count; i++) {
+            box.min.fromArray(bounds, i * 6)
+            box.max.fromArray(bounds, i * 6 + 3)
+            if (!frustum.intersectsBox(box) || (rocks && hidden?.(box))) continue
+            selection.ids[selection.length++] = i
           }
-          n++
+        }
+      } else if (selection === current) return
+      current = selection
+      let first = count, end = 0
+      const n = selection.length
+      for (let j = 0; j < n; j++) {
+        const i = selection.ids[j]
+        if (visible[j] === i) continue
+        visible[j] = i
+        first = Math.min(first, j)
+        end = j + 1
+        for (const { attribute, source } of buffers) {
+          const size = attribute.itemSize
+          for (let k = 0; k < size; k++) attribute.array[j * size + k] = source[i * size + k]
         }
       }
-      mesh.count = n
-      if (first >= n) return
-      for (const attr of [mesh.instanceMatrix, mesh.instanceColor]) {
-        if (!attr) continue
-        attr.clearUpdateRanges()
-        attr.addUpdateRange(first * attr.itemSize, (n - first) * attr.itemSize)
-        attr.needsUpdate = true
+      if (pine) geometry.instanceCount = n
+      else mesh.count = n
+      if (!end) return
+      for (const { attribute } of buffers) {
+        attribute.clearUpdateRanges()
+        attribute.addUpdateRange(first * attribute.itemSize, (end - first) * attribute.itemSize)
+        attribute.needsUpdate = true
       }
     }
     batches.push({ mesh, select })

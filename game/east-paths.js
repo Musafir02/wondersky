@@ -11,9 +11,9 @@ function smooth(a, b, r) {
 }
 
 let mask
-export function eastPath(x, z) {
-  if (!mask || x < 0 || x >= 1024 || z < -north || z >= 1024 - north) return 0
-  return mask[(Math.floor(z + north) * 1024 + Math.floor(x)) * 4 + 3] / 255
+export function eastPath(x, z, paths = mask) {
+  if (!paths || x < 0 || x >= 1024 || z < -north || z >= 1024 - north) return 0
+  return paths[(Math.floor(z + north) * 1024 + Math.floor(x)) * 4 + 3] / 255
 }
 
 function drawRoutes(ctx) {

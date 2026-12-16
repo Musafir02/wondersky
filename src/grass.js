@@ -1,27 +1,14 @@
+import { gpuMeadow } from './gpu-meadow.js'
 import { plantCell } from './visibility.js'
 import * as T from 'three'
 import { camera, height, meadowColor, scene, shader, uniforms } from './world.js'
-import { hash32, lerp, mulberry32 } from './core.js'
-import { trestle, causeway } from '../game/blackpine.js'
-import { gorgeX, gorgeZ } from '../game/gorge-terrain.js'
+import { mulberry32 } from './core.js'
 import { pathAt } from '../game/regions.js'
-import { inMeadow } from '../game/alpine.js'
-import { surfaceLevel } from '../game/terrain.js'
 import { brushShader } from './brush.js'
-
-const grain = new Uint8Array(256 * 256)
-
-export function fieldAt(x, z) {
-  const i = Math.floor(x), j = Math.floor(z)
-  const a = i & 255, b = (i + 1) & 255
-  const u = (j & 255) * 256, v = ((j + 1) & 255) * 256
-  return lerp(lerp(grain[u + a], grain[u + b], x - i),
-    lerp(grain[v + a], grain[v + b], x - i), z - j) / 255
-}
+import { grain, scatter } from './meadow.js'
+export { fieldAt, structure } from './meadow.js'
 
 function fieldGrain() {
-  const random = mulberry32(440)
-  for (let i = 0; i < grain.length; i++) grain[i] = random() * 256
   const map = new T.DataTexture(grain, 256, 256, T.RedFormat)
   map.wrapS = map.wrapT = T.RepeatWrapping
   map.magFilter = T.LinearFilter
@@ -268,7 +255,7 @@ function grassBatch(capacity, layer, game, bladeCount) {
         color*=mix(vec3(1.),tuft.rgb/tuft.a,.58);
       #endif
       #ifdef GAME
-        if(distance(p,cameraPosition)<8.) color*=1.-shade(p)*(.52-.4*skyState.z)*smoothstep(0.,.13,abs(sun.y));
+        if(dot(p-cameraPosition,p-cameraPosition)<64.) color*=1.-shade(p)*(.52-.4*skyState.z)*smoothstep(0.,.13,abs(sun.y));
       #endif
       gl_FragColor=vec4(color+haze,coverage);
     }`,
@@ -280,92 +267,29 @@ function grassBatch(capacity, layer, game, bladeCount) {
   mesh.layers.set(1)
   mesh.frustumCulled = false
   scene.add(mesh)
+  let first, end
   return {
     append(data, index) {
       const target = geometry.instanceCount++ * 8
-      for (let n = 0; n < 8; n++) buffer.array[target + n] = data[index + n]
+      const array = buffer.array
+      if (array[target] === data[index] && array[target + 2] === data[index + 2] &&
+          array[target + 4] === data[index + 4]) return
+      first = Math.min(first, target)
+      end = target + 8
+      for (let n = 0; n < 8; n++) array[target + n] = data[index + n]
     },
     reset() {
+      first = buffer.array.length
+      end = 0
       geometry.instanceCount = 0
     },
     upload() {
+      if (!end) return
       buffer.clearUpdateRanges()
-      if (!geometry.instanceCount) return
-      buffer.addUpdateRange(0, geometry.instanceCount * 8)
+      buffer.addUpdateRange(first, end - first)
       buffer.needsUpdate = true
     },
   }
-}
-
-export function structure(x, z) {
-  return (x >= trestle.start - 1 && x <= trestle.end + 1 && Math.abs(z - trestle.z) < 2.6) ||
-    (x >= causeway.start - 1 && x <= causeway.end + 1 && Math.abs(z - causeway.z) < 2.6) ||
-    (x > 319 && x < 353 && Math.abs(z - 82) < 3.6) ||
-    (x > 364 && x < 384 && Math.abs(z - 82) < 11) ||
-    (Math.abs(x - gorgeX) < 14 && z > gorgeZ - 90 && z < gorgeZ + 3) ||
-    (x > gorgeX - 11 && x < gorgeX - 3 && Math.hypot(x - gorgeX + 7, z - gorgeZ - 80) < 4)
-}
-
-function scatter(i, j, side, canopyAt, density) {
-  const random = mulberry32(hash32(i, j))
-  const cells = side * side
-  const shift = Math.floor(random() * cells)
-  const data = new Float32Array(density * 8)
-  let offset = 0
-  for (let k = 0; k < density; k++) {
-    const cell = (k * 137 + shift) % cells
-    const x = i * 8 + (cell % side + .1 + .8 * random()) * 8 / side
-    const z = j * 8 + (Math.floor(cell / side) + .1 + .8 * random()) * 8 / side
-    const seed = (k + random()) / cells
-    const size = random()
-    const y = height(x, z)
-    const bank = y - surfaceLevel(x, z)
-    if (bank < .13 || (y > 81 && !inMeadow(x, z)) || structure(x, z)) continue
-    // Break up the half-metre texels of the trail mask along the verge.
-    const trail = pathAt(x + (size - .5) * .46, z + (random() - .5) * .46)
-    if (trail > .14 + size * .47) continue
-    const dx = height(x + .65, z) - y, dz = height(x, z + .65) - y
-    const slope = dx * dx + dz * dz
-    if (slope > .19) continue
-    const canopy = canopyAt(x, z)
-    const patch = fieldAt(x * .31, z * .31)
-    const reed = bank < .66
-    if (reed && (patch < .47 || slope > .095)) continue
-    const growth = fieldAt(x * .085 + 4, z * .085 + 12)
-    const dry = fieldAt(x * .052, z * .052)
-    const tall = T.MathUtils.smoothstep(.63 * growth + .37 * patch, .25, .84)
-    if (random() < canopy * .52 + Math.max(0, slope - .08) * 3 + trail * .72 + .18 * (1 - tall) ** 3) continue
-    const elk = Math.hypot((x + 106) / 14, (z - 59 - (x + 106) * .32) / 7)
-    const bankGrass = Math.hypot((x + 10) / 5, (z - 82) / 16)
-    const stand = 1 - T.MathUtils.smoothstep(Math.min(elk, bankGrass) + .46 * (patch - .5), .49, 1.14)
-    const wild = T.MathUtils.smoothstep(.72 * growth + .28 * patch, .64, .84)
-    const heightMix = Math.max(stand, wild) * (1 - T.MathUtils.smoothstep(slope, .035, .14))
-    const tallStand = heightMix * (1 - T.MathUtils.smoothstep(canopy, .05, .45)) * (1 - T.MathUtils.smoothstep(trail, 0, .23))
-    let h = (.24 + size * .18 + tall * (.21 + size * .31)) * (1 - .48 * canopy) * (1 - trail) ** 2
-    let kind = random() < .46 + .5 * canopy - .35 * tall ? 0 : 1
-    if (reed) {
-      kind = 3
-      h = .48 + size * .55 + .5 * tallStand
-    } else if (tallStand > 0) {
-      h = lerp(h, .94 + .53 * size + .14 * patch, tallStand)
-      if (random() < .46 * tallStand) kind = 2
-    } else if (random() < (.07 + .54 * dry) * tall && canopy < .36) {
-      kind = 2
-      h *= 1.25
-    }
-    data[offset++] = x
-    data[offset++] = y - .042
-    data[offset++] = z
-    // Feather the hard half-metre mask edge with short, scattered growth.
-    if (!reed && trail < .05 && (pathAt(x+.39,z) + pathAt(x-.39,z) +
-        pathAt(x,z+.39) + pathAt(x,z-.39)) > .45) h *= .28 + size * .49
-    data[offset++] = h
-    data[offset++] = seed
-    data[offset++] = kind + canopy * .999
-    data[offset++] = dx / .65
-    data[offset++] = dz / .65
-  }
-  return data.subarray(0, offset)
 }
 
 export function groundCover(game, canopyAt) {
@@ -388,49 +312,74 @@ export function groundCover(game, canopyAt) {
     }
   }
   offsets.sort((a, b) => a.distance - b.distance)
+  const preview = game && new URLSearchParams(location.search).get('webgpu') === '1' ? gpuMeadow(capacity) : null
   const tufts = grassBatch(capacity, 'tufts', game)
   const low = grassBatch(25 * density, 'short', game)
   const detail = grassBatch(9 * density, 'blades', game, compact ? 9 : 23)
   const bounds = new T.Sphere()
-  function stream(u, v) {
+  const cellKey = (x, z, count) => (x * 512 + z) * (density + 1) + count
+  const active = new Set(offsets.map(({ i, j, count }) => cellKey(i, j, count)))
+  const shell = new Map()
+  for (const { i, j, count } of offsets) {
+    for (let a = i - 1; a <= i + 1; a++) {
+      for (let b = j - 1; b <= j + 1; b++) {
+        const key = cellKey(a, b, count)
+        if (!active.has(key)) shell.set(key, { i: a, j: b, count })
+      }
+    }
+  }
+  function stream(u, v, chunks) {
     for (const tile of offsets) {
       const { i, j, count } = tile
-      const key = ((u + i) * 512 + v + j) * (density + 1) + count
-      const cell = cache.get(key) ?? plantCell(scatter(u + i, v + j, side, canopyAt, count), 8, 6)
+      const key = cellKey(u + i, v + j, count)
+      const cell = cache.get(key) ?? plantCell(chunks?.take(key) ?? scatter(u + i, v + j, side, canopyAt, count, height, pathAt), 8, 6)
       cache.delete(key)
       cache.set(key, cell)
       tile.cell = cell
     }
     while (cache.size > offsets.length * 1.5) cache.delete(cache.keys().next().value)
+    if (chunks) {
+      const jobs = []
+      for (const { i, j, count } of shell.values()) {
+        const x = u + i, z = v + j
+        const key = cellKey(x, z, count)
+        if (!cache.has(key)) jobs.push({ key, x, z, side, count })
+      }
+      chunks.prefetch('grass', jobs)
+    }
   }
-  return function update(u, v, changed, view) {
-    if (changed) stream(u, v)
+  return function update(u, v, changed, view, hidden, chunks) {
+    if (changed) stream(u, v, chunks)
+    const x = camera.position.x / 8 - u - .5
+    const z = camera.position.z / 8 - v - .5
+    for (const tile of offsets) tile.depth = (tile.i - x) ** 2 + (tile.j - z) ** 2
+    offsets.sort((a, b) => a.depth - b.depth)
     tufts.reset()
     low.reset()
     detail.reset()
     for (const { cell, distance } of offsets) {
       const { box, data } = cell
-      if (!data.length || !view.intersectsBox(box)) continue
+      if (!data.length || !view.intersectsBox(box) || hidden?.(box)) continue
       for (let i = 0; i < data.length; i += 8) {
         bounds.center.fromArray(data, i)
         const d2 = bounds.center.distanceToSquared(camera.position)
-        // Conservative outer edges of the three seed bands in the vertex shader.
         const seed = data[i + 4]
-        const far = seed < .04 ? 96 : seed < .2 ? 40 : 24
-        if (d2 > far * far) continue
+        const far = seed < .04 ? 72 + seed * 600 : seed < .2 ? 32 + seed * 40 : 17 + seed * 7
+        if (d2 > (far + .01) ** 2 || d2 < .649 ** 2) continue
         const h = data[i + 3]
         bounds.center.y += h * .5
         // Cards widen in the distance. Near the player allow for bending on slopes.
-        bounds.radius = 1.65 + h * 2
+        bounds.radius = (d2 < 144 ? .86 : 1.65) + h * 2
         if (!view.intersectsSphere(bounds)) continue
         tufts.append(data, i)
-        if (distance < 16 && d2 < 256 && data[i + 5] < 3) low.append(data, i)
-        if (distance === 0 && d2 < 64) {
+        if (distance < 16 && d2 < 15.91 ** 2 && data[i + 5] < 3) low.append(data, i)
+        if (distance === 0 && d2 < 7.96 ** 2) {
           bounds.radius = h * 1.42
           if (view.intersectsSphere(bounds)) detail.append(data, i)
         }
       }
     }
+    preview?.(offsets, changed, view, camera)
     tufts.upload()
     low.upload()
     detail.upload()

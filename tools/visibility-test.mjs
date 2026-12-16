@@ -1,0 +1,140 @@
+import { reflectionCache } from '../game/pass-cache.js'
+import assert from 'node:assert/strict'
+import * as T from 'three'
+import { cameraView, instanceCulling, plantCell } from '../src/visibility.js'
+import { geometryFor, patchData, ridgeOcclusion, selectBlocks } from '../game/terrain.js'
+
+const scene = new T.Scene()
+const camera = new T.PerspectiveCamera(60, 1, .1, 200)
+const reflected = camera.clone()
+reflected.rotation.y = Math.PI
+const light = new T.OrthographicCamera(-6, 6, 6, -6, .1, 200)
+light.position.z = 20
+light.layers.set(4)
+const register = instanceCulling(scene)
+const draw = view => {
+  view.updateMatrixWorld()
+  scene.onBeforeRender(null, scene, view, null)
+}
+const changes = cameraView()
+camera.updateMatrixWorld()
+assert.ok(changes(camera))
+assert.equal(changes(camera), null)
+camera.aspect = .65
+camera.updateProjectionMatrix()
+assert.ok(changes(camera))
+const group = new T.Group()
+group.position.x = 5
+const rocks = new T.InstancedMesh(new T.BoxGeometry(), new T.MeshBasicMaterial(), 3)
+group.add(rocks)
+scene.add(group)
+for (const [i, z] of [-8, 8, -12].entries()) {
+  rocks.setMatrixAt(i, new T.Matrix4().makeTranslation(-5, 0, z))
+  rocks.setColorAt(i, new T.Color(i + 1, 0, 0))
+}
+const capture = register(rocks)
+const ids = () => Array.from({ length: rocks.count }, (_, i) => rocks.instanceColor.getX(i))
+draw(camera)
+assert.deepEqual(ids(), [1, 3])
+const version = rocks.instanceMatrix.version
+draw(camera)
+assert.equal(rocks.instanceMatrix.version, version)
+draw(reflected)
+assert.deepEqual(ids(), [2])
+draw(camera)
+assert.deepEqual(ids(), [1, 3])
+camera.rotation.y = Math.PI / 2
+draw(camera)
+assert.equal(rocks.count, 0)
+camera.rotation.y = 0
+draw(camera)
+assert.deepEqual(ids(), [1, 3])
+rocks.count = 1
+rocks.setMatrixAt(0, new T.Matrix4().makeTranslation(10, 0, -8))
+capture()
+draw(camera)
+assert.equal(rocks.count, 0)
+
+const geo = new T.InstancedBufferGeometry()
+const roots = new T.InstancedBufferAttribute(new Float32Array([0,-8,3,0, 0,8,4,0, 25,9,3,0]), 4)
+geo.setAttribute('root', roots)
+geo.instanceCount = 3
+const trees = new T.Mesh(geo)
+trees.layers.set(4)
+scene.add(trees)
+register(trees, { branches: true })
+draw(camera)
+assert.equal(geo.instanceCount, 3)
+draw(light)
+assert.equal(geo.instanceCount, 2)
+light.position.x = 25
+draw(light)
+assert.equal(geo.instanceCount, 1)
+assert.equal(roots.getX(0), 25)
+light.position.x = 0
+draw(light)
+assert.equal(geo.instanceCount, 2)
+assert.equal(roots.getX(0), 0)
+assert.ok(plantCell([3, 1, 4, 10], 4, 2).box.containsPoint(new T.Vector3(5, 3, 6)))
+
+const ridge = ridgeOcclusion((x, z) => Math.abs(z) === 16 && Math.abs(x) < 10 ? 6 : 0)
+camera.position.y = 2
+const hidden = ridge(camera, camera.position)
+const target = (x, y, z) => new T.Box3().setFromCenterAndSize(new T.Vector3(x, y, z), new T.Vector3(1, 1, 1))
+assert.ok(hidden(target(0, 1, -48)))
+assert.ok(hidden(target(0, 1, 48)))
+assert.ok(!hidden(target(0, 1, -12)))
+assert.ok(!hidden(target(0, 18, -48)))
+assert.ok(!hidden(target(29, 1, -48)))
+const notch = ridgeOcclusion((x, z) => z === -16 && x !== 0 ? 6 : 0)
+assert.equal(notch(camera, camera.position)(target(0, 1, -48)), false)
+const cave = ridgeOcclusion((x, z) => z === -168 ? 6 : 0)
+camera.position.set(-160, 2, -152)
+assert.equal(cave(camera, camera.position)(target(-160, 1, -198)), false)
+camera.position.y = 0
+assert.equal(ridge(camera, camera.position), null)
+for (const step of [1, 2, 4, 8]) {
+  const tile = patchData(-256, -256, step, (x, z) => Math.sin(x * .2) * Math.cos(z) * 5)
+  const geometry = geometryFor(-256, -256, tile)
+  const { strips } = geometry.userData
+  const vertex = new T.Vector3()
+  for (const block of strips) {
+    for (let i = block.start; i < block.end; i++) {
+      vertex.fromArray(tile.positions, tile.indices[i] * 3)
+      assert.ok(block.box.containsPoint(vertex))
+    }
+  }
+  if (step > 2) continue
+  const view = { intersectsBox: box => box.min.x > -200 }
+  selectBlocks(geometry, view, -Infinity)
+  const partial = geometry.drawRange.count
+  assert.ok(partial > 0 && partial < tile.indices.length)
+  const version = geometry.index.version
+  selectBlocks(geometry, view, -Infinity)
+  assert.equal(version, geometry.index.version)
+  selectBlocks(geometry, view, 6)
+  assert.equal(geometry.drawRange.count, 0)
+  selectBlocks(geometry, { intersectsBox: () => true }, -Infinity)
+  assert.equal(geometry.drawRange.count, tile.indices.length)
+  assert.deepEqual(geometry.index.array, tile.indices)
+}
+
+const sky = {
+  lightTint: { value: new T.Vector3() }, sun: { value: new T.Vector3() },
+  skyState: { value: new T.Vector4() },
+}
+let renders = 0
+const refresh = reflectionCache(() => renders++, camera, sky)
+assert.equal(refresh(1, false), true)
+assert.equal(refresh(2, false), false)
+camera.rotation.y += .5
+assert.equal(refresh(3, false), true)
+camera.aspect = 1
+camera.updateProjectionMatrix()
+assert.equal(refresh(4, false), true)
+sky.skyState.value.w = .5
+assert.equal(refresh(5, false), true)
+assert.equal(refresh(6, true), true)
+assert.equal(refresh(7, false, true), true)
+assert.equal(renders, 6)
+console.log('Visibility, per-camera buffers, terrain blocks, reflections and ridge checks passed')

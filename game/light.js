@@ -118,26 +118,29 @@ export function regionalShadows(renderer, scene, compact) {
     renderer.setRenderTarget(null)
     uniforms.pineLight.value.multiplyMatrices(local.projectionMatrix, local.matrixWorldInverse)
   }
-  const map = shadowMap(compact ? 1024 : 2048)
+  const maps = new Map()
   const light = new T.OrthographicCamera(-244, 244, 244, -244, 1, 610)
   const depth = new T.MeshDepthMaterial({ side: T.BackSide })
   const target = new T.Vector3(-158, 26, 0)
-  const last = new T.Vector3()
   light.layers.set(3)
   uniforms.stoneLight = { value: new T.Matrix4() }
-  uniforms.stoneDepth = { value: map.depthTexture }
+  uniforms.stoneDepth = { value: null }
   return function update(player) {
-    // Reuse one shadow map for the village, the eastern ruins and the island.
     const east = player.x > (target.x > 0 ? 105 : 130) && player.z > 0
     const coast = !east && player.z > (target.z > 200 ? 192 : 212)
-    if (east !== (target.x > 0) || coast !== (target.z > 200)) {
-      if (coast) target.set(-50, 15, 298)
-      else if (east) target.set(306, 23, 162)
-      else target.set(-158, 26, 0)
-      last.set(0,0,0)
-    }
+    if (coast) target.set(-50, 15, 298)
+    else if (east) target.set(306, 23, 162)
+    else target.set(-158, 26, 0)
     const sun = uniforms.sun.value
     drawTrees(player, sun)
+    let entry = maps.get(target.x)
+    if (!entry) {
+      entry = { map: shadowMap(compact ? 1024 : 2048), last: new T.Vector3(), matrix: new T.Matrix4() }
+      maps.set(target.x, entry)
+    }
+    const { map, last, matrix } = entry
+    uniforms.stoneDepth.value = map.depthTexture
+    uniforms.stoneLight.value = matrix
     if (last.distanceToSquared(sun) < .000004 && last.y * sun.y > 0) return
     last.copy(sun)
     light.position.copy(sun).multiplyScalar(sun.y < 0 ? -305 : 305).add(target)
@@ -147,7 +150,7 @@ export function regionalShadows(renderer, scene, compact) {
     renderer.render(scene, light)
     renderer.setRenderTarget(null)
     scene.overrideMaterial = null
-    uniforms.stoneLight.value.multiplyMatrices(light.projectionMatrix, light.matrixWorldInverse)
+    matrix.multiplyMatrices(light.projectionMatrix, light.matrixWorldInverse)
   }
 }
 
