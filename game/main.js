@@ -1,3 +1,4 @@
+import { landmarks } from './landmarks.js'
 import { eastScenery } from './east-scenery.js'
 import { alpineScenery } from './alpine-scenery.js'
 import * as T from 'three'
@@ -57,6 +58,7 @@ async function play() {
   makeGorge(solids)
   alpineScenery(solids)
   eastScenery(solids)
+  const animateLandmarks = landmarks(solids, contacts)
   const shadeRegions = makeRegions(renderer, solids, compact, contacts)
   const climate = atmosphere(compact)
   const game = controls(renderer.domElement, solids)
@@ -98,6 +100,7 @@ async function play() {
     }
     time += dt
     uniforms.clockTime.value = time
+    animateLandmarks(time)
     const skyConditions = climate.update(time, dt, hud.hiking)
     const steps = Math.ceil(dt / 0.025)
     for (let i = 0; i < steps; i++) game.step(dt / steps, time)

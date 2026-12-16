@@ -127,10 +127,12 @@ export function regionalShadows(renderer, scene, compact) {
   uniforms.stoneLight = { value: new T.Matrix4() }
   uniforms.stoneDepth = { value: map.depthTexture }
   return function update(player) {
-    // Reuse the village shadow map when the hiker crosses into the east.
+    // Reuse one shadow map for the village, the eastern ruins and the island.
     const east = player.x > (target.x > 0 ? 105 : 130) && player.z > 0
-    if (east !== (target.x > 0)) {
-      if (east) target.set(306, 23, 162)
+    const coast = !east && player.z > (target.z > 200 ? 192 : 212)
+    if (east !== (target.x > 0) || coast !== (target.z > 200)) {
+      if (coast) target.set(-50, 15, 298)
+      else if (east) target.set(306, 23, 162)
       else target.set(-158, 26, 0)
       last.set(0,0,0)
     }

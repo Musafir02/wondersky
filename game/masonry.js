@@ -11,8 +11,8 @@ function surfaces() {
   varying vec3 p,n;
   varying vec2 st,mat;
   void main(){
-    p=position;
-    n=normal;
+    p=(modelMatrix*vec4(position,1.)).xyz;
+    n=mat3(modelMatrix)*normal;
     mat=finish;
     st=uv;
     gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
@@ -149,7 +149,20 @@ export function builders(solids, seed, structural = false) {
       box(0, bottom + rise - .4, 0, .24, 1.98, .24, gold, 1, false)
       box(0, bottom + rise + .79, 0, .74, .74, .74, lantern, 1, false, PI/4)
     }
-    return { box, prism, arch, world, solid, spire }
+    function drum(bottom, tall, lower, upper, kind, count = 16) {
+      const ring = (r, v) => Array.from({ length: count }, (_, k) => {
+        const angle = (k - .5) * 2 * PI / count
+        return world(r * sin(angle), v, r * cos(angle))
+      })
+      const base = ring(lower, bottom), cap = ring(upper, bottom + tall)
+      for (let i = 0; i < count; i++) {
+        const j = (i + 1) % count
+        face([base[i], base[j], cap[j], cap[i]], kind, 1)
+      }
+      face(cap, kind, 1)
+      face(base.reverse(), kind, .78)
+    }
+    return { box, prism, arch, world, solid, spire, drum }
   }
   function finish() {
     const geo = new T.BufferGeometry()
@@ -161,6 +174,7 @@ export function builders(solids, seed, structural = false) {
     const mesh = new T.Mesh(geo, surfaces())
     mesh.layers.enable(3)
     scene.add(mesh)
+    return mesh
   }
   return { random, site, finish }
 }
