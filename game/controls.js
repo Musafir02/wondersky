@@ -59,12 +59,12 @@ export function controls(canvas, obstacles) {
     drag = null
     center()
   }
-  function travel(i, entry = trails[i].entry) {
+  function travel(i, entry = trails[i].entry, tilt = trails[i].pitch ?? 0) {
     const [x, z, angle] = entry
     Object.assign(player, { x, z, heading: angle, y: surfaceAt(x, z, Infinity, terrainHeight(x, z)) })
     resetMotion()
     yaw = angle
-    pitch = trails[i].pitch ?? 0
+    pitch = tilt
     clear()
   }
   function steer(e) {

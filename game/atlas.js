@@ -1,3 +1,4 @@
+import { sights } from './sights.js'
 import { heightField, forest } from '../src/world.js'
 import { drawBlackpine } from './blackpine.js'
 import { drawAlpine, launch, lake, descent } from './alpine.js'
@@ -97,5 +98,14 @@ export function trailChart() {
   ctx.stroke()
   ctx.setLineDash([])
   drawBlackpine(ctx)
+  for (const point of sights) {
+    ctx.fillStyle = '#176a62'
+    ctx.strokeStyle = '#ffedb2'
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    ctx.arc(point.x,point.z,7,0,Math.PI*2)
+    ctx.fill()
+    ctx.stroke()
+  }
   return chart
 }
