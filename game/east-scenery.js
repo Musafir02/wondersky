@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { height, scene } from '../src/world.js'
-import { builders, stone, wood, trim, moss, slate, gold, coral } from './masonry.js'
+import { builders, stone, wood, trim, moss, enamel, gold, coral } from './masonry.js'
 import { trestle, offGround, causeway, forestWalk, ruinsWalk, homeWalk } from './blackpine.js'
 
 // A single collision slab per span keeps the deck continuous at the plank seams.
@@ -68,9 +68,9 @@ function sanctuary({site, random}) {
   }
   f.box(0,8.86,0,19,1,16.2,stone)
   f.box(0,9.86,0,20,.46,17,trim,1.3)
-  f.prism([[-10,10.32],[10,10.32],[0,14.32]],0,16.9,slate)
+  f.prism([[-10,10.32],[10,10.32],[0,14.32]],0,16.9,enamel)
   for (const side of [-1,1]) {
-    f.box(side*5.04,12.12,0,11.3,.48,17.8,trim,1.19,false,-side*.38)
+    f.box(side*5.04,12.12,0,11.3,.48,17.8,enamel,1.19,false,-side*.38)
     const x = side*6
     f.box(x,2.95,7.48,2.23,5.98,.11,coral,1,false)
     for (const sign of [-1,1]) f.box(x+sign*.91,3,7.56,.09,5.88,.04,gold,1,false)
@@ -96,6 +96,8 @@ function cloister({site, random}) {
       f.box(u,top-.25,0,2.47,.48,2.72,trim,1.15)
       if (ruin || (broken && i === count-1) || i===count) continue
       f.arch(u+5,h,0,4,3.74,1.63,.64,h+4.62)
+      f.box(u+5,h+4.13,0,.86,.86,2.32,enamel,1,false,Math.PI/4)
+      f.box(u+5,h+4.35,0,.42,.42,2.41,gold,1,false,Math.PI/4)
       f.box(u+5,h+4.62,0,10.1,.47,2.1,trim,1.18)
       for (let j=0;j<7;j++) {
         const w = u+(j+.5)*1.43
@@ -126,16 +128,11 @@ function cloister({site, random}) {
     f.box(-3.31,3.5,0,1.49,24.1,1.49,trim,1.07)
     f.arch(0,24.2,0,2.56,2.5,1.34,.55,27.6)
     for (const y of [5.37,13]) {
-      f.box(0,y,.71,.74,3.5,.17,slate,.33,false)
+      f.box(0,y,.71,.74,3.5,.17,enamel,.33,false)
       f.box(0,y-.22,.78,1.22,.26,.34,trim,1.26,false)
     }
   }
-  tower.box(0,28.21,0,9.56,.7,9.56,slate)
-  for (let i=0;i<14;i++) {
-    const size = 9-.58*i
-    tower.box(0,28.91+.46*i,0,size,.46,size,trim,1.24,false)
-  }
-  tower.box(0,35.35,0,.46,2.2,.46,gold,1,false)
+  tower.spire(28.21,5.12,9.4)
   // Revolved bronze bell, with a flared rim and a hanging clapper.
   const profile = [[.12,4],[.36,4],[.4,3.57],[1,3.32],[1.19,2.2],[1.5,1.4],
     [1.89,.92],[1.89,.7],[1.65,.7],[1,2.2],[.92,2.98],[.1,3.18],[.1,.49],[.32,.33],[.1,.03]]

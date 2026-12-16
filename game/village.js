@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { height, scene, shader } from '../src/world.js'
-import { builders, glass, lime, slate, stone, trim, wood } from './masonry.js'
+import { builders, gold, enamel, lantern, coral, moss, glass, lime, slate, stone, trim, wood } from './masonry.js'
 import { cabin } from './alpine.js'
 import { houses, crossing, bridgeHeight } from './regions.js'
 
@@ -12,16 +12,17 @@ function cottage(site, smoke, x, z, width, depth, angle, floors) {
   const eave = 3.12 * floors + .37, half = width / 2, end = depth / 2
   const peak = eave + half * .63
   box(0, -1, 0, width + .22, 1.62, depth + .22, stone, .81)
-  box(0, .62, 0, width, 2.86, depth, floors === 2 ? lime : wood, 1)
-  if (floors === 2) box(0, 3.48, 0, width + .16, 3.12, depth + .16, wood, 1.18)
+  box(0, .62, 0, width, 2.86, depth, lime, 1)
+  if (floors === 2) box(0, 3.48, 0, width + .16, 3.12, depth + .16, lime, 1.05)
   solid(0, -1, 0, width, eave + 1, depth)
-  prism([[-half, eave], [half, eave], [0, peak]], 0, depth, wood, 1.08)
+  prism([[-half, eave], [half, eave], [0, peak]], 0, depth, lime, 1.08)
   const slope = Math.atan(.63)
+  const tile = x === -49 || x === -18 || x === cabin[0] ? enamel : slate
   const run = half + 1.16
   for (const side of [-1, 1]) {
     const pitch = -side * slope
     const roofY = peak - run * .315
-    box(side * run / 2, roofY, 0, run / cos(slope) + .1, .2, depth + 2.9, slate, 1, false, pitch)
+    box(side * run / 2, roofY, 0, run / cos(slope) + .1, .2, depth + 2.9, tile, 1, false, pitch)
     for (const face of [-1, 1]) {
       box(side * run / 2, roofY - .24, face * (end + 1.38), run / cos(slope), .27, .19, wood, 1.43, false, pitch)
       box(side * (half - .14), .49, face * end, .31, eave - .47, .32, wood, .78)
@@ -29,7 +30,19 @@ function cottage(site, smoke, x, z, width, depth, angle, floors) {
     for (let k = -end - 1.1; k < end + 1.25; k += 1.2)
       box(side * (half + .36), eave - .43, k, 1.5, .21, .18, wood, .87, false, pitch)
   }
-  box(0, peak + .11, 0, .36, .19, depth + 3, slate, 1.2)
+  box(0, peak + .11, 0, .36, .19, depth + 3, tile, 1.2)
+  for (const face of [-1, 1]) {
+    const w = face * (end + .11)
+    box(0, eave - .18, w, width + .36, .22, .26, wood)
+    box(0, eave + 1.47, w, .19, peak - eave - 1.4, .19, wood)
+    for (const side of [-1, 1]) {
+      box(side * half * .48, eave, w, .17, half * .33, .22, wood)
+      box(side * half * .73, eave + half * .127, w, half * .54, .15, .18, wood, 1, false, -side * slope)
+      box(side * run / 2, peak - run * .315 - .075, face * (end + 1.48),
+        run / cos(slope), .087, .08, trim, 1, false, -side * slope)
+    }
+    box(0, peak - .18, face * (end + 1.54), .43, .43, .14, gold, 1, false, PI / 4)
+  }
   const chimney = [-half * .56, peak + 1.16, -end * .37]
   box(chimney[0], peak - half * .59, chimney[2], .96, 1.16 + half * .59, .91, stone, .95)
   box(...chimney, 1.17, .22, 1.12, trim, .78)
@@ -40,9 +53,13 @@ function cottage(site, smoke, x, z, width, depth, angle, floors) {
     frame.box(u, v, w + .17, .073, 1.36, .083, wood, 1.38)
     frame.box(u, v + .72, w + .17, size, .067, .083, wood, 1.38)
     frame.box(u, v - .15, w + .12, size + .45, .11, .45, wood, 1.34)
+    frame.box(u, v - .19, w + .39, size + .24, .22, .29, wood, 1.32)
+    frame.box(u, v + .02, w + .39, size + .19, .12, .32, moss, 1.38)
+    for (let i = -2; i <= 2; i++)
+      frame.box(u + i * size * .21, v + .09, w + .48, .14, .14, .16, i % 2 ? coral : gold, 1, false, .63)
     for (const side of [-1, 1]) {
       const pos = u + side * (size / 2 + .32)
-      frame.box(pos, v, w + .12, .38, 1.38, .086, wood, .73)
+      frame.box(pos, v, w + .12, .38, 1.38, .086, enamel, .87)
       for (const k of [.22, 1.12]) frame.box(pos, v + k, w + .18, .4, .09, .05, wood, 1.21)
     }
   }
@@ -130,6 +147,26 @@ function bridge(site) {
     for (let i = -5; i < 5; i++) {
       const a = x + i * 1.05, b = a + 1.05
       prism([[a, top - .02], [b, top - .02], [b, bridgeHeight(b + 23) - .32], [a, bridgeHeight(a + 23) - .32]], 0, 4.22, stone)
+    }
+  }
+  // The capstones and lamps sit directly over the bridge piers.
+  for (const x of [-19.5, -6.5, 6.5, 19.5]) {
+    const y = bridgeHeight(x + 23)
+    for (const side of [-1, 1]) {
+      const w = side * 2.1
+      box(x, y - 2.41, w, .86, 3.35, .59, trim)
+      box(x, y + .88, w, 1, .18, .82, gold)
+      box(x, y + 1, w, .28, 1.16, .28, enamel)
+      box(x, y + 2.11, w, .65, .15, .65, gold)
+      box(x, y + 2.26, w, .49, .83, .49, lantern)
+      for (const dx of [-.245, .245]) for (const dz of [-.245, .245])
+        box(x + dx, y + 2.26, w + dz, .061, .83, .061, wood)
+      box(x, y + 2.86, w, .54, .048, .54, wood)
+      box(x, y + 3.09, w, .7, .14, .71, enamel)
+      prism([[x-.41,y+3.22],[x+.41,y+3.22],[x,y+3.72]], w, .59, enamel)
+      const edge = side * 2.46
+      prism([[x-.37,y+.86],[x-.37,y-.83],[x,y-1.34],[x+.37,y-.83],[x+.37,y+.86]], edge, .06, enamel)
+      box(x, y - .31, edge + side * .05, .36, .36, .06, gold, 1, false, PI / 4)
     }
   }
   for (let x = -26.5; x < 27; x++) {

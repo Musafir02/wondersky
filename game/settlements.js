@@ -1,5 +1,5 @@
 import { height, scene } from '../src/world.js'
-import { builders, stone, trim, moss } from './masonry.js'
+import { builders, stone, trim, moss, enamel, gold } from './masonry.js'
 import { hillX, hillZ, summit, hillRadius, aqueduct as bridge, aqueductHeight } from './regions.js'
 import { regionalShadows } from './light.js'
 import { village } from './village.js'
@@ -23,7 +23,7 @@ function citadel({ site, random }) {
       }
     }
   }
-  function tower(x, z, y, tall, size) {
+  function tower(x, z, y, tall, size, roofed = false) {
     const base = site(x, y, z)
     base.box(0, -1.4, 0, size + .84, 2.37, size + .84, stone, .85)
     base.box(0, .97, 0, size + .97, .39, size + .97, trim)
@@ -35,8 +35,9 @@ function citadel({ site, random }) {
       frame.box(-d, -.36, 0, 1.5, tall + 5.64, 1.5, stone)
       frame.arch(0, tall + 3, 0, d - .7, 1.52, 1, .45, tall + 5.2, 11)
       frame.box(0, tall * .64, .562, .32, 1.68, .06, stone, .18)
-      broken(frame, 0, tall + 5.7, size - .3, 1.16, 2 + i % 2)
+      if (!roofed) broken(frame, 0, tall + 5.7, size - .3, 1.16, 2 + i % 2)
     }
+    if (roofed) base.spire(tall + 5.7, size * .63, 12)
   }
 
   const facade = site(hillX - 1, summit, hillZ, PI / 2)
@@ -90,13 +91,15 @@ function citadel({ site, random }) {
   const gate = site(hillX + 24, summit, hillZ, PI / 2)
   for (const side of [-1, 1]) {
     pier(gate, 4.45 * side, -1.2, 5.65, 2.8, 2.6)
+    gate.box(4.45 * side, 2, 1.4, 1.64, 4.88, .11, enamel, 1, false)
+    gate.box(4.45 * side, 3.45, 1.52, .89, .89, .11, gold, 1, false, PI/4)
     gate.box(9.4 * side, -1.55, 0, 7.5, 6.63, 2.12, stone, .96, true)
     broken(gate, 9.4 * side, 5.08, 7.5, 2.1, 5)
   }
   gate.arch(0, 5.65, 0, 3.18, 3.23, 2.71, .75, 10.16)
   gate.box(0, 10.16, 0, 8.08, .63, 2.97, trim)
   broken(gate, 0, 10.79, 8, 2.68, 3)
-  tower(-315, -40, summit, 18, 6.77)
+  tower(-315, -40, summit, 18, 6.77, true)
   tower(-286, -10, summit, 9, 5.7)
   tower(-368, -9, height(-368, -9), 14, 5.36)
   for (let i = 0; i < 225; i++) {
