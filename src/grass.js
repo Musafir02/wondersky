@@ -43,14 +43,14 @@ function meadowAtlas() {
     ctx.rect(3, 2, 250, 254)
     ctx.clip()
     const reed = kind === 3
-    const count = [111, 144, 107, 33][kind]
+    const count = [63, 82, 65, 31][kind]
     const spread = [139, 81, 88, 34][kind]
     for (let i = 0; i < count; i++) {
       const x = 8 + random() * 240
       const bend = (random() - .5) * spread + Math.sin(x * .076 + kind) * 9
       const edge = Math.min(1, x / 45, (256 - x) / 45)
       const length = (90 + random() * 140) * (1 - Math.abs(bend) * .003) * (.44 + .56 * edge)
-      const width = [1.24, .78, .93, 2.7][kind] * (.84 + random() * 1.94)
+      const width = [2.95, 2.35, 2.78, 3.3][kind] * (.84 + random() * 1.94)
       ctx.fillStyle = shades[Math.floor(random() * shades.length)]
       ctx.globalAlpha = (.7 + random() * .3) * edge
       const foot = 260 - random() * 16
@@ -113,7 +113,7 @@ function blades() {
     const h = .56 + .57 * random()
     const root = .08 + .49 * random()
     const lean = .11 + random() * .46
-    const thickness = .008 + random() * .012
+    const thickness = .018 + random() * .021
     const tone = .69 + random() * .59
     const start = vertices.length / 3
     for (const t of [0, .4, .75]) {
@@ -177,7 +177,7 @@ function grassBatch(capacity, layer, game) {
       }
       float phase=dot(base,vec2(.46,.23))-clockTime*1.65;
       float gust=.27+.39*sin(phase)+.31*sin(phase*.57+base.y*.36-clockTime*.61);
-      float sway=(gust*(.23+.12*skyState.z)+.036*sin(seed*31.+phase*2.3)+.23*(seed-.5))*(1.-.7*canopy);
+      float sway=(gust*(.32+.14*skyState.z)+.036*sin(seed*31.+phase*2.3)+.23*(seed-.5))*(1.-.7*canopy);
       #ifdef BLADES
         float t=position.y;
         float angle=seed*6.283;
@@ -232,10 +232,10 @@ function grassBatch(capacity, layer, game) {
       if(kind==2.) grass*=vec3(1.08,.97,1.05);
       if(kind==3.) grass*=vec3(.81,.91,.83);
       float distanceMix=smoothstep(6.,30.,dist);
-      vec3 gradient=mix(vec3(.41,.49,.57),vec3(1.86,1.69,1.84),t);
+      vec3 gradient=mix(vec3(.51,.66,.72),vec3(1.55,1.36,1.20),t);
       light*=grass*mix(gradient,vec3(1.16),distanceMix*.77);
       light*=1.-.29*press;
-      light*=(.84+.31*fract(seed*15.))*(1.-.32*mask.g);
+      light*=(.92+.18*fract(seed*15.))*(1.-.32*mask.g);
       light*=1.+.12*(1.-direct)*skyState.x*(1.-skyState.z);
       #ifdef BLADES
         light*=vec3(.77,.83,.65)*tone;
@@ -257,7 +257,7 @@ function grassBatch(capacity, layer, game) {
         vec4 tuft=texture2D(meadowMap,st,-.62);
         if(tuft.a<cutoff*.5) discard;
         coverage=smoothstep(cutoff*.5,cutoff+.28,tuft.a);
-        color*=tuft.rgb/tuft.a;
+        color*=mix(vec3(1.),tuft.rgb/tuft.a,.58);
       #endif
       #ifdef GAME
         if(distance(p,cameraPosition)<8.) color*=1.-shade(p)*(.52-.4*skyState.z)*smoothstep(0.,.13,abs(sun.y));
@@ -325,7 +325,8 @@ function scatter(i, j, side, canopyAt, density) {
     const y = height(x, z)
     const bank = y - surfaceLevel(x, z)
     if (bank < .13 || (y > 81 && !inMeadow(x, z)) || structure(x, z)) continue
-    const trail = pathAt(x, z)
+    // Break up the half-metre texels of the trail mask along the verge.
+    const trail = pathAt(x + (size - .5) * .46, z + (random() - .5) * .46)
     if (trail > .14 + size * .47) continue
     const dx = height(x + .65, z) - y, dz = height(x, z + .65) - y
     const slope = dx * dx + dz * dz
@@ -344,7 +345,7 @@ function scatter(i, j, side, canopyAt, density) {
     const wild = T.MathUtils.smoothstep(.72 * growth + .28 * patch, .64, .84)
     const heightMix = Math.max(stand, wild) * (1 - T.MathUtils.smoothstep(slope, .035, .14))
     const tallStand = heightMix * (1 - T.MathUtils.smoothstep(canopy, .05, .45)) * (1 - T.MathUtils.smoothstep(trail, 0, .23))
-    let h = (.22 + size * .18 + tall * (.21 + size * .31)) * (1 - .48 * canopy) * (1 - trail)
+    let h = (.22 + size * .18 + tall * (.21 + size * .31)) * (1 - .48 * canopy) * (1 - trail) ** 2
     let kind = random() < .46 + .5 * canopy - .35 * tall ? 0 : 1
     if (reed) {
       kind = 3

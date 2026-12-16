@@ -89,9 +89,53 @@ function precipitation(snow, compact) {
   }
 }
 
+// Float golden pollen above lowland meadows. At dusk it glows like fireflies.
+function meadowLights(compact) {
+  const random = mulberry32(4079)
+  const positions = new Float32Array((compact ? 76 : 144) * 3)
+  for (let i = 0; i < positions.length; i++) positions[i] = random()
+  const geometry = new T.BufferGeometry()
+  geometry.setAttribute('position', new T.BufferAttribute(positions, 3))
+  const material = new T.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    depthWrite: false,
+    blending: T.AdditiveBlending,
+    vertexShader: `
+      uniform float clockTime;
+      uniform vec4 skyState;
+      varying float glow;
+      void main(){
+        float t=clockTime*.63+position.z*37.;
+        vec3 p=position*vec3(32.,9.,32.);
+        p+=vec3(.47*clockTime+sin(t),sin(t*1.6)*.42,cos(t)*.96);
+        vec3 span=vec3(32.,9.,32.);
+        p=mod(p-cameraPosition+.5*span,span)-.5*span;
+        float r=length(p);
+        float fade=(1.-smoothstep(11.,16.,r))*smoothstep(1.,3.,r);
+        float h=cameraPosition.y+p.y;
+        fade*=smoothstep(.4,1.4,h)*(1.-smoothstep(45.,66.,h))*(1.-smoothstep(3.,4.5,abs(p.y)));
+        glow=fade*(.5+.5*sin(t*3.))*(1.-skyState.z)*mix(1.,.51,skyState.x);
+        gl_PointSize=clamp(108./max(r,1.),4.,23.)*(1.-.49*skyState.x);
+        gl_Position=projectionMatrix*viewMatrix*vec4(cameraPosition+p,1.);
+      }`,
+    fragmentShader: `
+      varying float glow;
+      void main(){
+        float r=length(gl_PointCoord-.5);
+        gl_FragColor=vec4(1.,.84,.4,glow*(exp(-9.*r)+1.-smoothstep(.025,.15,r)));
+      }`,
+  })
+  const points = new T.Points(geometry, material)
+  points.layers.set(1)
+  points.frustumCulled = false
+  scene.add(points)
+}
+
 export function atmosphere(compact) {
+  meadowLights(compact)
   const key = new T.DirectionalLight()
-  const fill = new T.HemisphereLight(0xd8ebff, 0x948268)
+  const fill = new T.HemisphereLight(0xbce4ff, 0x9a9cc0)
   scene.add(key, fill)
   scene.fog = new T.FogExp2(0, 0)
   const rain = precipitation(false, compact)
@@ -128,7 +172,7 @@ export function atmosphere(compact) {
   const blue = new T.Color(0x91baff)
   const warm = new T.Color(0xffac73)
   const white = new T.Color(0xfff4de)
-  const afternoon = new T.Color(0xffda9e)
+  const afternoon = new T.Color(0xffe5b9)
   function startHike() {
     hour = 14.5
     showTime()
@@ -178,7 +222,7 @@ export function atmosphere(compact) {
     light.x += warmth * 0.21
     light.z -= warmth * 0.19
     light.addScalar(flash * 0.34)
-    haze.set(.62 + .16 * lowSun, .746 + .10 * lowSun, .87 + .042 * lowSun).lerp(dusk, warmth).lerp(overcast, cloud)
+    haze.set(.66 + .08 * lowSun, .865 + .012 * lowSun, 1.0 - .014 * lowSun).lerp(dusk, warmth).lerp(overcast, cloud)
     haze.multiply(light).addScalar(flash * 0.13)
     scene.fog.color.setRGB(haze.x, haze.y, haze.z, T.SRGBColorSpace)
     scene.fog.density = mist * 0.75

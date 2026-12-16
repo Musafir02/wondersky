@@ -78,7 +78,7 @@ function cascades(group, random) {
       float fleck=noiseAt(q*vec2(1.23,5.5)+.08*gust);
       float drops=noiseAt(q*vec2(3.25,12.7)+.11*fleck);
       float edge=min(st.x,1.-st.x)*flow.z;
-      float breakup=.3*plume+.25*veil+.18*strand+.16*fleck+.11*drops;
+      float breakup=.56*plume+.25*veil+.11*strand+.05*fleck+.03*drops;
       float mask=smoothstep(0.,.21,edge)*smoothstep(-.19,.72,edge+(.7+spray)*gust+.38*(veil-.5));
       float opacity=smoothstep(.21,.59,breakup+gust*.23+.085*crest+.19*(fleck-.5));
       float misting=smoothstep(1.2,3.1,st.y+.39*gust);
@@ -86,10 +86,10 @@ function cascades(group, random) {
       alpha*=mix(.4,1.18,smoothstep(.16,.72,.53*drops+.47*fleck));
       vec3 N=normalize(cross(dFdx(p),dFdy(p)));
       float beam=.83+.13*max(0.,dot(N,lightDirection()));
-      float white=smoothstep(.2,.73,breakup+.22*gust+.06*spray-.14*crest);
-      vec3 c=mix(vec3(.23,.46,.5),vec3(1.,1.,1.),white);
+      float white=smoothstep(.41,.63,breakup+.22*gust+.06*spray-.14*crest);
+      vec3 c=mix(vec3(.16,.70,.88),vec3(.93,1.,1.),white);
       c=mix(c,vec3(.83,.91,.96),.44*spray);
-      c*=beam+.13*strand+.17*fleck+.14*(drops-.5);
+      c*=beam+.11*strand+.11*fleck;
       gl_FragColor=vec4(air(c,p),alpha);
     }`, { transparent: true, side: T.DoubleSide, depthWrite: false, forceSinglePass: true })
   const mesh = new T.Mesh(geometry, material)
@@ -161,7 +161,7 @@ function headwater(group, stones) {
           float sparkle=pow(max(0.,dot(reflect(-view,n),lightDirection())),470.)*(1.-skyState.z);
           vec3 gravel=texture2D(sandMap,q*.24+slope*.13).rgb;
           vec3 shallow=gravel*vec3(.62,.81,.82);
-          vec3 body=mix(shallow,vec3(.05,.27,.29),smoothstep(.02,1.05,depth));
+          vec3 body=mix(shallow,vec3(.06,.48,.66),smoothstep(.02,1.05,depth));
           vec3 color=mix(body*lightTint,reflected,fresnel)+sparkle*lightTint;
           float ripples=texture2D(flowMap,advect*.32+.12*a).r;
           float shore=1.-smoothstep(.04,.34,depth);

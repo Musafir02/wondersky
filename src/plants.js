@@ -1,6 +1,7 @@
+import { orchard } from './orchard.js'
 import { conifers } from './conifers.js'
 import * as T from 'three'
-import { scene, camera, shader, groundLighting, height, forest, uniforms } from './world.js'
+import { scene, camera, shader, stoneSurface, height, forest, uniforms } from './world.js'
 import { mulberry32 } from './core.js'
 import { groundCover } from './grass.js'
 import { understory } from './understory.js'
@@ -60,7 +61,9 @@ function foliageMaterial(game) {
     void main(){
       vec4 tex=texture2D(firMap,st);
       if(tex.a<cutoff) discard;
-      vec3 c=tex.rgb*light/min(1.,tex.a+.19);
+      float value=tex.g/max(.1,tex.a);
+      vec3 pigment=mix(vec3(.09,.33,.36),vec3(.41,.69,.38),smoothstep(.12,.55,value));
+      vec3 c=pigment*light;
       gl_FragColor=vec4(c+haze,1.);
     }`,
     { defines: game ? { GAME: 1 } : {} },
@@ -121,8 +124,8 @@ function woodMaterial(game) {
       vec3 normal=normalize(n);
       vec3 tangent=normalize(cross(vec3(0.,1.,0.),normal)+.0001);
       vec2 groove=texture2D(barkNormal,st).rg*2.-1.;
-      normal=normalize(normal+tangent*groove.x+cross(normal,tangent)*groove.y);
-      vec3 bark=texture2D(barkMap,st).rgb;
+      normal=normalize(normal+.19*(tangent*groove.x+cross(normal,tangent)*groove.y));
+      vec3 bark=mix(vec3(.29,.18,.22),vec3(.52,.32,.24),smoothstep(.34,.51,texture2D(barkMap,st,2.).r));
       float moss=smoothstep(.49,.72,texture2D(cragMap,p.xz*.75+p.y*.23).r)*(1.-smoothstep(.3,1.8,st.y));
       vec3 light=daylight(normal,direct)+vec3(.13,.12,.10)*skyState.x*(1.-direct);
       vec3 c=bark*light*mix(vec3(1.06,.96,.87),vec3(.54,.83,.38),moss);
@@ -193,9 +196,23 @@ export function plants(game = false, solids) {
     if (!cells.has(key)) cells.set(key, { trees: [], logs: [] })
     return cells.get(key)
   }
+  const lime = [.55, .79, .18], jade = [.27, .71, .28], honey = [1, .63, .11], rose = [1, .47, .47]
+  const orchardTrees = [
+    [-23, 91, 9, lime], [-7, 78, 10, honey], [-39, 60, 10, rose],
+    [-9, 44, 9, jade], [-33, 32, 12, honey], [-69, 51, 10, lime],
+    [-20, 26, 8, rose], [54, 48, 11, lime], [62, 62, 8, honey],
+  ]
+  for (const [x, z, h] of orchardTrees) {
+    const y = height(x, z)
+    solids?.push({ x, z, r: h * .033, bottom: y - .34, top: y + .45 * h })
+  }
   function plant(x, z, h, seed) {
     const y = height(x, z) - Math.min(.23, h * .035)
     solids?.push({ x, z, r: h * .0135, bottom: y, top: y + h })
+    if (h > 6 && seed < .28 && y < 60 && x > -360 && x < 80 && z > -45 && z < 160) {
+      orchardTrees.push([x, z, h * .86, seed < .02 ? rose : seed < .07 ? honey : seed < .18 ? lime : jade])
+      return
+    }
     const index = trees.length
     const packed = Math.floor(y * 64) + seed * .99
     trees.push(x, z, h, packed)
@@ -223,6 +240,7 @@ export function plants(game = false, solids) {
       if (log) cell(a, b).logs.push(log)
     }
   }
+  orchard(orchardTrees)
   const roots = new Float32Array(trees)
   const updateUnderstory = understory(game, canopyAt, stamp, solids)
   const foliage = foliageMaterial(game)
@@ -322,7 +340,7 @@ export function rocks(colliders, contacts) {
     `
     varying vec3 p,n;
     varying float ao;
-    ${groundLighting}
+    ${stoneSurface}
     void main(){
       if(mirrorPass>.5 && p.y<0.) discard;
       vec2 uv=p.xz+vec2(.43,.67)*p.y;
@@ -330,19 +348,15 @@ export function rocks(colliders, contacts) {
       vec3 weights=pow(abs(normal),vec3(4.));
       weights/=dot(weights,vec3(1.));
       vec3 tex=stoneColor(p*.43,weights);
-      normal=perturb(normal,stoneSlope(p*.43,weights)*1.12);
-      float grain=texture2D(cragMap,uv*.39).r;
-      float detail=(1.-smoothstep(6.,32.,distance(p,cameraPosition)))*(1.-mirrorPass);
-      float wet=1.-smoothstep(.04,.42,p.y);
-      float relief=(tex.g-.45)*.013+(grain-.5)*.006;
-      float roughness=mix(.65+.24*grain,.3,wet);
-      vec3 base=mix(tex,tex.ggg,.63)*(.55+grain);
+      float grain=texture2D(cragMap,uv*.11,1.).r;
+      float moss=smoothstep(.62,.74,normal.y*.55+grain*.58)*(1.-smoothstep(55.,99.,p.y));
+      vec3 base=mix(tex,vec3(.42,.68,.34),moss);
       float direct=land(p.xz).r;
       #ifdef GAME
         direct*=sunshine(p)*(1.-shade(p));
       #endif
-      vec3 c=shadeGround(base,p,normal,relief,roughness,direct,detail);
-      c*=mix(.37,1.,ao)*mix(.54,1.,smoothstep(.04,.39,p.y));
+      vec3 c=base*daylight(normal,direct);
+      c*=mix(.61,1.,ao)*mix(.54,1.,smoothstep(.04,.39,p.y));
       gl_FragColor=vec4(air(c,p),1.);
     }`,
     { defines: colliders ? { GAME: 1 } : {} },
