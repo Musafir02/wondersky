@@ -1,3 +1,4 @@
+import { sights } from './sights.js'
 import * as T from 'three'
 import { eastLegs, forestWalk, ruinsWalk, homeWalk, beach } from './blackpine.js'
 import { climb, descent } from './alpine.js'
@@ -89,6 +90,7 @@ export function setupHud(controls, survey, climate) {
   map.style.backgroundImage = `url("${chart.toDataURL('image/webp', .92)}")`
   const playerPin = document.createElement('span')
   map.append(playerPin)
+  const destinations = [...trails, ...sights]
   const mapButtons = [],
     listButtons = []
   const offsets = [
@@ -104,30 +106,39 @@ export function setupHud(controls, survey, climate) {
     [0, 0],
     [4, -6],
     [4, 6],
+    [12, -29],
+    [-29, 13],
+    [12, 7],
   ]
   function position(el, point) {
     el.style.left = ((point.x + 1024) * 100) / 2048 + '%'
     el.style.top = ((point.z + 1024) * 100) / 1536 + '%'
   }
   const meters = (point) => Math.round(Math.hypot(point.x - player.x, point.z - player.z))
-  trails.forEach((point, i) => {
+  const scenic = document.createElement('div')
+  scenic.id = 'sights'
+  destinations.forEach((point, i) => {
     const button = document.createElement('button')
     position(button, point)
-    button.textContent = i + 1
+    button.textContent = point.icon ?? i + 1
+    button.setAttribute('aria-label', point.name)
+    button.classList.toggle('sight', !!point.icon)
     button.title = point.name
     map.append(button)
     mapButtons.push(button)
     const row = document.createElement('button')
-    get('locations').append(row)
+    const list = point.icon ? scenic : get('locations')
+    list.append(row)
     listButtons.push(row)
     row.onclick = button.onclick = () => choose(i)
   })
+  get('locations').append(scenic)
   // Separate close destinations on small screens. Keep the player at the exact coordinates.
   new ResizeObserver(() => {
     const width = map.clientWidth, height = map.clientHeight
     if (!width) return
     const diameter = mapButtons[0].offsetWidth
-    const labels = trails.map((t, i) => {
+    const labels = destinations.map((t, i) => {
       const x = (t.x + 1024) * width / 2048, y = (t.z + 1024) * height / 1536
       return { x, y, left: x + offsets[i][0], top: y + offsets[i][1] }
     })
@@ -155,16 +166,19 @@ export function setupHud(controls, survey, climate) {
   }).observe(map)
   function choose(i) {
     selected = i
-    const p = trails[i]
+    const p = destinations[i]
+    get('track').hidden = !!p.icon
+    get('travel').textContent = p.icon ? 'Visit ' + p.name : 'Go to trailhead'
+    get('travel').classList.toggle('primary', !!p.icon)
     get('summary').textContent = `${meters(p)} m · ${p.note}`
     get('track').textContent = survey.visited.has(i) ? 'Surveyed ✓' : 'Track flag'
     get('track').disabled = survey.visited.has(i)
     get('track').style.opacity = survey.visited.has(i) ? 0.55 : 1
-    trails.forEach((t, j) => {
+    destinations.forEach((t, j) => {
       mapButtons[j].classList.toggle('visited', survey.visited.has(j))
       mapButtons[j].classList.toggle('selected', j === i)
       listButtons[j].classList.toggle('selected', j === i)
-      listButtons[j].innerHTML = `<b>${survey.visited.has(j) ? '✓' : j + 1}</b>${t.name}`
+      listButtons[j].innerHTML = `<b>${survey.visited.has(j) ? '✓' : t.icon ?? j + 1}</b>${t.name}`
     })
   }
   let leg = null
@@ -328,8 +342,12 @@ export function setupHud(controls, survey, climate) {
   }
   get('travel').onclick = () => {
     leg = null
-    controls.travel(selected)
-    if (!survey.visited.has(selected)) survey.track(selected)
+    const destination = destinations[selected]
+    if (destination.icon) controls.travel(0, destination.entry, destination.pitch)
+    else {
+      controls.travel(selected)
+      if (!survey.visited.has(selected)) survey.track(selected)
+    }
     refresh()
     close()
   }

@@ -4,6 +4,12 @@ Start on the west bank and follow the gold diamond to Willow Bend. Walk within f
 
 Open the map with M to travel to Starter Valley (8) or Ancient Highlands (9). Cross the arched bridge to the chalets, then follow the west road through Elk Meadow. The stone stairs lead up to the abbey courtyard. Turn right through the gap halfway up the stairs to reach the aqueduct. The eastern staircase descends to the meadow.
 
+## Scenic stops
+
+Open **M** and choose one of the three teal markers, then select **Visit**. Clover Mill overlooks the chalets, the Sun Garden stands among the flowers in Elk Meadow, and Tidewatch sits on an island south of Saltwind Point. At dusk the lighthouse beam sweeps across the sea. You can also swim there from the shore.
+
+Visiting a scenic stop ends loop guidance and keeps the current survey progress. The three stops are separate from the twelve flags.
+
 ## Icefall loop
 
 Open the map and select **Start Icefall loop**, or open `/?loop=1`. Cross the bridge east from Starter Valley and follow the amber posts and compass diamond uphill. At the Icefall Pass flag, continue east to the timber deck. Between the poles, press **G** or tap **Glide**. Release movement to fly straight over the lake. The glider folds on landing. If you fall short, swim east to the meadow. Approach the flag on foot beside the cabin to survey Glacial Basin (10). Follow teal posts downhill and cross the bridge west to finish in the village.
