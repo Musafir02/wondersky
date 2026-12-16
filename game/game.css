@@ -3,7 +3,7 @@
 }
 :root {
   color-scheme: dark;
-  --gold: #ffdc8a;
+  --gold: #ffdc98;
   --edge: clamp(20px, 3.3vw, 60px);
   --top: max(env(safe-area-inset-top), clamp(23px, 4.3vh, 58px));
   --bottom: max(env(safe-area-inset-bottom), clamp(24px, 4.6vh, 60px));
@@ -189,11 +189,11 @@ nav button:hover,
   width: 126px;
   height: 126px;
   border-radius: 50%;
-  background: #263e39;
-  border: 1px solid #fffdf4b0;
+  background: #165166;
+  border: 1px solid #ffe4ad;
   box-shadow:
-    0 0 0 4px #0a151755,
-    0 0 0 5px #fff6,
+    0 0 0 4px #102a43ac,
+    0 0 0 5px #ffdf9999,
     0 3px 20px #0004;
 }
 #mini canvas {
@@ -209,12 +209,12 @@ nav button:hover,
   left: 50%;
   top: -6px;
   transform: translateX(-50%);
-  background: #202d2a;
+  background: #18374b;
   border-radius: 50%;
   width: 19px;
   text-align: center;
   line-height: 19px;
-  color: white;
+  color: var(--gold);
 }
 #mini i {
   position: absolute;
@@ -382,7 +382,7 @@ kbd:last-child {
   place-content: center;
   text-align: center;
   z-index: 4;
-  background: radial-gradient(ellipse at bottom, #44584d, #142226);
+  background: radial-gradient(ellipse at bottom, #528ead, #1c4563 49%, #10223d);
   font:
     40px Georgia,
     serif;
@@ -399,9 +399,9 @@ dialog {
   max-height: 93dvh;
   color: inherit;
   border-radius: 18px;
-  background: #132526f5;
-  border: 1px solid #f8ecc545;
-  box-shadow: 0 20px 100px #0006;
+  background: radial-gradient(ellipse at top left, #254863, #12283f 66%);
+  border: 1px solid #e5c386ba;
+  box-shadow: inset 0 0 0 5px #12273f, inset 0 0 0 6px #f9de9938, 0 20px 100px #0006;
   overscroll-behavior: contain;
   touch-action: pan-y;
 }
@@ -460,8 +460,9 @@ dialog .primary:hover {
   width: min(100%, 46vh);
   aspect-ratio: 4/3;
   background-size: 100% 100%;
-  border-radius: 8px;
-  box-shadow: inset 0 0 26px #0414127a;
+  border-radius: 10px;
+  box-shadow: inset 0 0 32px #133d5c80, 0 0 0 2px #dfc297;
+  isolation: isolate;
 }
 #chart button,
 #chart span {
@@ -474,13 +475,19 @@ dialog .primary:hover {
   font-size: 12px;
   text-align: center;
   color: white;
-  background: #182520;
+  background: #183650;
+  border: 1px solid #fff5cf;
   box-shadow: 0 1px 4px #0009;
 }
+#chart button.visited {
+  background: #167971;
+}
+#chart button:hover,
 #chart button.selected {
   z-index: 2;
   background: var(--gold);
   color: #102224;
+  box-shadow: 0 0 0 2px #163656, 0 0 0 3px #fff2bf, 0 2px 8px #0008;
 }
 #chart span {
   width: 10px;
@@ -499,6 +506,9 @@ dialog .primary:hover {
   font-size: 14px;
   padding: 9px;
   text-align: left;
+}
+#locations button.selected {
+  background: #ffda8917;
 }
 #locations b {
   color: var(--gold);
@@ -762,7 +772,7 @@ dialog .primary:hover {
 }
 #conditions select {
   border: 1px solid #ffffff38;
-  background: #213536;
+  background: #213959;
   color: inherit;
   font: inherit;
   padding: 0 7px;
@@ -784,16 +794,16 @@ dialog .primary:hover {
 #atlas .row {
   position: sticky;
   bottom: -1px;
-  background: #132526;
+  background: #132a42;
 }
-@media (min-width: 750px) and (max-height: 850px) {
+@media (min-width: 750px) {
   dialog:has(#atlas:not([hidden])) {
-    width: min(780px, 95vw);
+    width: min(1020px, 95vw, 133vh);
     padding: 22px;
   }
   #atlas:not([hidden]) {
     display: grid;
-    grid-template-columns: 46% 1fr;
+    grid-template-columns: minmax(0, 1.3fr) minmax(350px, 1fr);
     gap: 10px 20px;
     align-items: center;
   }
@@ -803,17 +813,22 @@ dialog .primary:hover {
   }
   #atlas h1 { font-size: 28px; }
   #chart { width: 100%; margin: 0; }
+  #locations { align-self: stretch; }
   #locations button { padding: 9px 5px; }
 }
 @media (max-height: 560px) {
   #atlas #loops, #visited { grid-column: 1 / 3; margin: 0; }
   #atlas:not([hidden]) { gap: 4px 12px; }
   #atlas #locations button { padding: 4px; }
-  #atlas #chart { max-width: 34vh; }
+  #atlas #locations { align-self: center; }
+  dialog:has(#atlas:not([hidden])) { width: min(720px, 96vw); padding: 13px; }
+  #atlas:not([hidden]) { grid-template-columns: 38% 1fr; }
+  #atlas #chart { max-width: 52vh; margin: auto; }
+  #chart button { width: 19px; line-height: 17px; font-size: 10px; }
   #atlas #loops button, #atlas .row button { padding: 5px; }
 }
 @media (max-width: 450px) {
-  #atlas #chart { width: min(100%, 35vh); }
+  #atlas #chart { width: min(100%, 38vh); }
   #atlas h1 { font-size: 29px; margin-bottom: 9px; }
   #atlas #locations button { padding: 7px 4px; }
   #loops button { font-size: 12px; }

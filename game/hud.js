@@ -1,10 +1,9 @@
 import * as T from 'three'
-import { drawBlackpine, eastLegs, forestWalk, ruinsWalk, homeWalk, beach } from './blackpine.js'
-import { climb, descent, launch, lake, drawAlpine } from './alpine.js'
+import { eastLegs, forestWalk, ruinsWalk, homeWalk, beach } from './blackpine.js'
+import { climb, descent } from './alpine.js'
 import { camera, height } from '../src/world.js'
 import { trails, biome } from './trails.js'
-import { aqueduct, drawRoads, houses, hillX, hillZ } from './regions.js'
-import { gorgeX, gorgeZ, streamCenter, streamWidth, bridgeZ, lip } from './gorge-terrain.js'
+import { trailChart } from './atlas.js'
 
 const get = (id) => document.getElementById(id)
 const degrees = 180 / Math.PI
@@ -41,69 +40,8 @@ function compass(ctx, yaw, bearing) {
   }
 }
 
-function gorgeChart(image) {
-  const chart = document.createElement('canvas')
-  chart.width = image.width
-  chart.height = image.height
-  const ctx = chart.getContext('2d')
-  ctx.drawImage(image, 0, 0)
-  const scale = chart.width / 2048
-  const left = (gorgeX + 1024) * scale, top = (gorgeZ + 1024) * scale
-  ctx.setTransform(scale, 0, 0, scale, left, top)
-  for (let z = -108; z <= 110; z += 2) {
-    for (let x = -106; x < 146; x += 2) {
-      const a = x + gorgeX, b = z + gorgeZ
-      const h = height(a, b)
-      const water = h <= 0 || (z < 0 && z > -46 && Math.abs(x - streamCenter(z)) < streamWidth(z) + 2 && h < lip)
-      const slope = height(a + 1, b + 1) - height(a - 1, b - 1)
-      const shade = T.MathUtils.clamp(113 + slope * 11, 62, 177)
-      ctx.fillStyle = water ? '#316a7a' : `rgb(${shade},${shade + 7},${shade - 10})`
-      ctx.globalAlpha = water ? .97 : .8 * T.MathUtils.smoothstep(h, 10, 39)
-      ctx.fillRect(x, z, 2.5, 2.5)
-    }
-  }
-  ctx.globalAlpha = .88
-  ctx.fillStyle = '#e5d2a2'
-  ctx.fillRect(-43, bridgeZ - 2, 34, 4)
-  ctx.fillRect(9, bridgeZ - 2, 34, 4)
-  ctx.fillStyle = '#b5e6ea'
-  ctx.fillRect(-9, 0, 18, 11)
-  ctx.setTransform(scale, 0, 0, scale, 1024 * scale, 1024 * scale)
-  ctx.strokeStyle = '#b6a07b'
-  ctx.lineWidth = 4
-  for (const r of [32, 47, 62, 77]) {
-    ctx.beginPath()
-    ctx.ellipse(hillX, hillZ, r, r / 1.15, 0, .15, Math.PI * 2 - .15)
-    ctx.stroke()
-  }
-  ctx.strokeStyle = '#f7da9e'
-  drawRoads(ctx)
-  ctx.fillStyle = '#623e25'
-  for (const [x, z, w, d] of houses) ctx.fillRect(x - w / 2, z - d / 2, w, d)
-  ctx.fillRect(aqueduct.x - 2, aqueduct.z - aqueduct.halfWidth, aqueduct.end - aqueduct.x + 2, aqueduct.halfWidth * 2)
-  ctx.fillStyle = '#42bfc4'
-  ctx.beginPath()
-  ctx.ellipse(lake.x, lake.z, lake.rx, lake.rz, 0, 0, Math.PI * 2)
-  ctx.fill()
-  ctx.strokeStyle = '#ffe5a1'
-  ctx.lineWidth = 5
-  drawAlpine(ctx)
-  ctx.setLineDash([12, 9])
-  ctx.strokeStyle = '#ff942d'
-  ctx.beginPath()
-  ctx.moveTo(launch[0], launch[1])
-  ctx.lineTo(descent[0][0], descent[0][1])
-  ctx.stroke()
-  ctx.setLineDash([])
-  drawBlackpine(ctx)
-  return chart
-}
-
-export async function setupHud(controls, survey, asset, climate) {
-  const image = new Image()
-  image.src = asset('chart.webp')
-  await image.decode()
-  const chart = gorgeChart(image)
+export function setupHud(controls, survey, climate) {
+  const chart = trailChart()
   const mini = get('mini').querySelector('canvas').getContext('2d')
   const arrow = get('mini').querySelector('i')
   const compassCtx = get('compass').getContext('2d')
@@ -175,9 +113,6 @@ export async function setupHud(controls, survey, asset, climate) {
   trails.forEach((point, i) => {
     const button = document.createElement('button')
     position(button, point)
-    const [dx, dy] = offsets[i]
-    button.style.marginLeft = dx + 'px'
-    button.style.marginTop = dy + 'px'
     button.textContent = i + 1
     button.title = point.name
     map.append(button)
@@ -187,6 +122,37 @@ export async function setupHud(controls, survey, asset, climate) {
     listButtons.push(row)
     row.onclick = button.onclick = () => choose(i)
   })
+  // Separate close destinations on small screens. Keep the player at the exact coordinates.
+  new ResizeObserver(() => {
+    const width = map.clientWidth, height = map.clientHeight
+    if (!width) return
+    const diameter = mapButtons[0].offsetWidth
+    const labels = trails.map((t, i) => {
+      const x = (t.x + 1024) * width / 2048, y = (t.z + 1024) * height / 1536
+      return { x, y, left: x + offsets[i][0], top: y + offsets[i][1] }
+    })
+    const pin = { left: playerPin.offsetLeft, top: playerPin.offsetTop }
+    const obstacles = [...labels, pin]
+    for (let iteration = 0; iteration < 18; iteration++) {
+      for (const a of labels) {
+        for (const b of obstacles) {
+          if (a === b) continue
+          const dx = a.left - b.left, dy = a.top - b.top
+          const distance = Math.hypot(dx, dy) || .01
+          const gap = (b === pin ? diameter / 2 + 8 : diameter + 3) - distance
+          if (gap <= 0) continue
+          a.left += dx / distance * gap * .55
+          a.top += dy / distance * gap * .55
+        }
+        a.left = T.MathUtils.clamp(a.left, diameter/2, width - diameter/2)
+        a.top = T.MathUtils.clamp(a.top, diameter/2, height - diameter/2)
+      }
+    }
+    labels.forEach(({ x, y, left, top }, i) => {
+      mapButtons[i].style.marginLeft = left - x + 'px'
+      mapButtons[i].style.marginTop = top - y + 'px'
+    })
+  }).observe(map)
   function choose(i) {
     selected = i
     const p = trails[i]
@@ -195,6 +161,7 @@ export async function setupHud(controls, survey, asset, climate) {
     get('track').disabled = survey.visited.has(i)
     get('track').style.opacity = survey.visited.has(i) ? 0.55 : 1
     trails.forEach((t, j) => {
+      mapButtons[j].classList.toggle('visited', survey.visited.has(j))
       mapButtons[j].classList.toggle('selected', j === i)
       listButtons[j].classList.toggle('selected', j === i)
       listButtons[j].innerHTML = `<b>${survey.visited.has(j) ? '✓' : j + 1}</b>${t.name}`
