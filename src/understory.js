@@ -1,6 +1,7 @@
+import { plantCell } from './visibility.js'
 import { corollas } from './corollas.js'
 import * as T from 'three'
-import { height, scene, shader, uniforms } from './world.js'
+import { camera, height, scene, shader, uniforms } from './world.js'
 import { hash32, mulberry32 } from './core.js'
 import { fieldAt, structure } from './grass.js'
 import { pathAt, clearRegion } from '../game/regions.js'
@@ -302,44 +303,56 @@ export function understory(game, canopyAt, stamp, solids) {
     }
   }
   const cache = new Map()
+  const cells = []
+  const bounds = new T.Sphere()
   let lastX, lastZ
-  return function update(u, v) {
-    const x = Math.floor(u / 2), z = Math.floor(v / 2)
-    if (x === lastX && z === lastZ) return
-    lastX = x
-    lastZ = z
-    close.reset()
-    let offset = 0
+  function stream(x, z) {
+    cells.length = 0
     for (let i = x - 8; i <= x + 8; i++) {
       for (let j = z - 8; j <= z + 8; j++) {
         const key = i * 256 + j
         const group = groves.get(key)
-        if (group) {
-          roots.array.set(group, offset)
-          offset += group.length
-        }
-        if (Math.abs(i - x) <= 3 && Math.abs(j - z) <= 3) {
-          if (group) {
-            for (let layer = 1; layer <= 2; layer++) {
-              roots.array.set(group, offset)
-              for (let n = 3; n < group.length; n += 4) roots.array[offset + n] += layer * 8
-              offset += group.length
-            }
-          }
-          const flowers = cache.get(key) ?? blooms(i, j, canopyAt)
-          cache.delete(key)
-          cache.set(key, flowers)
-          if (Math.abs(i - x) <= 1 && Math.abs(j - z) <= 1) close.append(flowers)
-          roots.array.set(flowers, offset)
-          offset += flowers.length
-        }
+        const ring = Math.max(Math.abs(i - x), Math.abs(j - z))
+        if (group) cells.push({ data: group, layers: ring <= 3 ? 3 : 1 })
+        if (ring > 3) continue
+        const flowers = cache.get(key) ?? plantCell(blooms(i, j, canopyAt), 4, 2.5)
+        cache.delete(key)
+        cache.set(key, flowers)
+        if (flowers.data.length) cells.push({ ...flowers, layers: 1, near: ring <= 1 })
       }
     }
     while (cache.size > 81) cache.delete(cache.keys().next().value)
+  }
+  return function update(u, v, view) {
+    const x = Math.floor(u / 2), z = Math.floor(v / 2)
+    if (x !== lastX || z !== lastZ) stream(x, z)
+    lastX = x
+    lastZ = z
+    close.reset()
+    let count = 0
+    for (const { data, box, layers, near } of cells) {
+      if (box && !view.intersectsBox(box)) continue
+      // Preserve original draw order for overlapping alpha-to-coverage cards.
+      for (let layer = 0; layer < layers; layer++) {
+        for (let i = 0; i < data.length; i += 4) {
+          const kind = data[i + 3]
+          const flower = kind < 4
+          bounds.center.fromArray(data, i)
+          const d2 = bounds.center.distanceToSquared(camera.position)
+          const far = flower ? 47.1 : layer ? 41.1 : 119.1
+          if (d2 > far * far) continue
+          bounds.radius = flower ? 2.5 : kind >= 6 ? 5.5 : 2.8
+          if (!view.intersectsSphere(bounds)) continue
+          roots.setXYZW(count++, data[i], data[i+1], data[i+2], kind + layer * 8)
+          if (near && d2 < 16.1 ** 2) close.append(data, i)
+        }
+      }
+    }
     close.upload()
-    geometry.instanceCount = offset / 4
+    geometry.instanceCount = count
     roots.clearUpdateRanges()
-    if (offset) roots.addUpdateRange(0, offset)
+    if (!count) return
+    roots.addUpdateRange(0, count * 4)
     roots.needsUpdate = true
   }
 }

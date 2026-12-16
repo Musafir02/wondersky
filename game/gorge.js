@@ -262,7 +262,7 @@ function brokenBridge(group, random, solids) {
   blocks.finish()
 }
 
-export function makeGorge(solids) {
+export function makeGorge(solids, cull) {
   const group = new T.Group()
   group.position.set(gorgeX, 0, gorgeZ)
   const random = mulberry32(213)
@@ -271,4 +271,5 @@ export function makeGorge(solids) {
   brokenBridge(group, random, solids)
   waterfall(group, random, stones)
   scene.add(group)
+  for (const mesh of group.children) if (mesh.isInstancedMesh) cull(mesh)
 }
