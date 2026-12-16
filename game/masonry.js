@@ -2,7 +2,7 @@ import * as T from 'three'
 import { scene, shader } from '../src/world.js'
 import { mulberry32 } from '../src/core.js'
 
-export const stone = 0, wood = 1, slate = 2, glass = 3, trim = 4, lime = 5, moss = 6, gold = 7, coral = 8
+export const stone = 0, wood = 1, slate = 2, glass = 3, trim = 4, lime = 5, moss = 6, gold = 7, coral = 8, enamel = 9, lantern = 10
 const { sin, cos, PI } = Math
 
 function surfaces() {
@@ -33,46 +33,40 @@ function surfaces() {
     float grain=texture2D(cragMap,world*.33).r;
     float stain=texture2D(rockMap,world*vec2(.16,.074)).g;
     vec3 color;
-    if(mat.x<.5 || mat.x>3.5){
-      vec2 uv=st+vec2(.023*grain,.048*stain);
-      vec2 projection=abs(N.y)>.65?p.xz:(abs(N.x)>abs(N.z)?p.zy:p.xy);
-      vec3 rock=texture2D(rockMap,projection*.43+grain*.034).rgb;
-      color=mix(rock,rock.ggg,.68)*vec3(1.46,1.33,1.17)*(.74+grain*.7);
-      if(mat.x<.5){
-        vec2 block=uv*vec2(1.34,2.55);
-        block.x+=hash(vec2(floor(block.y),.6))*5.;
-        float variation=hash(floor(block));
-        color*=.79+.31*variation+.09*grain;
-        color*=.56+.44*joint(block,.046);
-      }else if(mat.x>4.5){
-        color=mat.x<5.5?vec3(.85,.78,.63)*(.62+.55*stain+.24*grain):vec3(.31,.37,.13)*(.6+grain);
-      }
-      float patina=smoothstep(.59,.83,stain+.32*grain+.1*N.y);
-      color*=mix(vec3(.87,.84,.8),vec3(1.19,1.14,1.05),stain);
-      color=mix(color,color*vec3(.47,.61,.3),patina*.83);
-      color*=mix(.59,1.,smoothstep(.1,1.5,p.y));
+    if(mat.x<.5){
+      vec2 block=st*vec2(.94,1.94)+vec2(.014*grain,.016*stain);
+      block.x+=.5*mod(floor(block.y),2.);
+      color=mix(vec3(.61,.62,.65),vec3(.87,.79,.66),.21+.52*hash(floor(block)));
+      color*=.82+.18*joint(block,.033);
+      color*=.92+.12*stain+.09*grain;
+      color=mix(color*vec3(.54,.75,.73),color,smoothstep(.1,1.45,p.y));
     }else if(mat.x<1.5){
-      vec2 uv=st;
-      float row=floor(uv.y*4.7);
-      vec3 bark=texture2D(barkMap,uv.yx*vec2(.69,.12)+.13*row).rgb;
-      color=vec3(1.04,.63,.34)*(.17+.63*bark.r)*(.8+.32*hash(vec2(19.,row)));
-      color*=.57+.43*joint(uv*vec2(.19,4.7)+.13,.055);
-    }else if(mat.x<2.5){
-      vec2 tile=st*vec2(3.3,3.9);
+      vec2 plank=st*vec2(.22,3.4);
+      float grainLine=texture2D(barkMap,plank.yx*vec2(.13,.41)).r;
+      color=vec3(.415,.215,.166)*(.79+.16*hash(floor(plank))+.45*grainLine);
+      color*=.82+.18*joint(plank,.043);
+    }else if(mat.x<2.5 || (mat.x>8.5 && mat.x<9.5)){
+      // Rows cross the slope of each pitched roof.
+      vec2 tile=st.yx*vec2(2.62,3.);
+      tile.y+=.12*cos(6.283*tile.x);
       tile.x+=.5*mod(floor(tile.y),2.);
-      float value=.63+.34*hash(floor(tile))+.21*grain;
-      color=vec3(.31,.325,.345)*value*(.6+.4*joint(tile,.08));
-      color*=.79+.34*fract(tile.y);
-    }else{
+      float edge=joint(tile,.055);
+      color=mat.x<2.5?vec3(.71,.249,.157):vec3(.115,.51,.56);
+      color*=(.91+.2*hash(floor(tile)))*(.74+.26*edge);
+      color*=mix(.84+.26*fract(tile.y),1.,smoothstep(.2,.95,fwidth(tile.y)));
+    }else if(mat.x<3.5){
       vec3 sky=reflect(normalize(p-cameraPosition),N);
-      float horizon=smoothstep(-.07,.28,sky.y+.11*grain);
-      color=mix(vec3(.96,.48,.11),mix(vec3(.11,.16,.18),vec3(.46,.55,.63),horizon),skyState.x);
-    }
+      color=mix(vec3(.07,.19,.3),vec3(.45,.84,.94),smoothstep(-.1,.53,sky.y+.15*grain));
+    }else if(mat.x<4.5)color=vec3(.96,.867,.69)*(.93+.11*stain);
+    else if(mat.x<5.5)color=vec3(1.,.885,.673)*(.96+.09*stain);
+    else if(mat.x<6.5)color=vec3(.38,.6,.195)*(.71+.46*grain);
+    else if(mat.x<7.5)color=vec3(1.,.612,.156);
+    else if(mat.x<8.5)color=vec3(.91,.148,.103);
+    else color=vec3(1.09,.69,.325);
     float sunlit=sunshine(p+.08*N)*(1.-shade(p));
     vec3 bounce=vec3(.21,.16,.105)*(1.-abs(N.y))*(1.-.56*skyState.z);
-    if(mat.x>6.5) color=(mat.x>7.5 ? vec3(1.15,.14,.064) : vec3(1.25,.81,.22))*(.85+grain*.42);
     vec3 lit=color*mat.y*(daylight(N,sunlit)+bounce)*(.9+.1*N.y);
-    if(mat.x>2.5 && mat.x<3.5)lit+=vec3(2.6,1.12,.23)*(1.-skyState.x);
+    if((mat.x>2.5 && mat.x<3.5) || mat.x>9.5)lit+=vec3(3.72,1.65,.32)*(1.-skyState.x);
     gl_FragColor=vec4(air(lit,p),1.);
   }`, { side: T.DoubleSide, defines: { PLAYER: 1 } })
 }
@@ -140,7 +134,22 @@ export function builders(solids, seed, structural = false) {
           w, depth + (key ? .42 : .19), trim, key ? 1.32 : .9 + .27 * random())
       }
     }
-    return { box, prism, arch, world, solid }
+    function spire(bottom, radius, rise) {
+      const tip = world(0, bottom + rise, 0)
+      const corners = [[1, 1], [-1, 1], [-1, -1], [1, -1]]
+      const ring = (k, scale, lift) => {
+        const [i, j] = corners[k % 4]
+        return world(i * radius * scale, bottom + rise * lift, j * radius * scale)
+      }
+      for (let i = 0; i < 4; i++) {
+        face([ring(i, 1, 0), ring(i+1, 1, 0), ring(i+1, .68, .18), ring(i, .68, .18)], enamel, 1)
+        face([ring(i, .68, .18), ring(i+1, .68, .18), tip], enamel, .82)
+      }
+      box(0, bottom - .17, 0, radius * 2, .19, radius * 2, gold, 1, false)
+      box(0, bottom + rise - .4, 0, .24, 1.98, .24, gold, 1, false)
+      box(0, bottom + rise + .79, 0, .74, .74, .74, lantern, 1, false, PI/4)
+    }
+    return { box, prism, arch, world, solid, spire }
   }
   function finish() {
     const geo = new T.BufferGeometry()
