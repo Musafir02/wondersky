@@ -1,0 +1,17 @@
+Wondersky • River Valley • Godot prototype
+Scene geometry, paths, fir atlas, orchard, ripple maps and animation data adapted from the supplied Wondersky project, commit 42b3786.
+https://github.com/Musafir02/wondersky
+Character and animation clips from Mixamo.
+
+Terrain derived from Mapzen Terrain Tiles (Terrarium), including NASA SRTM and other sources.
+https://registry.opendata.aws/terrain-tiles/
+https://github.com/tilezen/joerd/blob/master/docs/attribution.md
+
+Rock Face 03 and Gravelly Sand from Poly Haven, CC0.
+https://polyhaven.com/a/rock_face_03
+https://polyhaven.com/a/gravelly_sand
+
+World-taste helpers by Prasenjit Nayak, MIT. See WorldLicense.txt.
+DejaVu Serif. See FontLicense.txt.
+Godot Engine license and third-party credits
+https://godotengine.org/license/
