@@ -1,3 +1,4 @@
+import { corollas } from './corollas.js'
 import * as T from 'three'
 import { height, scene, shader, uniforms } from './world.js'
 import { hash32, mulberry32 } from './core.js'
@@ -25,9 +26,9 @@ function stem(ctx, x, y, a, b, width, color) {
 }
 
 function wildflowers(ctx, random, kind) {
-  const colors = ['#fffbe8', '#ffb526', '#9474ff', '#ff6784']
+  const colors = ['#fff6dc', '#ffa91e', '#8364f7', '#ff5176']
   const spire = kind === 2
-  const count = [9, 7, 5, 6][kind]
+  const count = [10, 9, 6, 7][kind]
   for (let i = 0; i < count; i++) {
     const x = 15 + random() * 226
     const y = 14 + random() * 102
@@ -125,7 +126,7 @@ function atlas() {
   return map
 }
 
-const flowersPerCell = 384
+const flowersPerCell = 40 * 12
 const plantCapacity = (17 ** 2 + 2 * 7 ** 2) * 7 + 7 ** 2 * flowersPerCell
 
 function plantLayer(game) {
@@ -150,11 +151,12 @@ function plantLayer(game) {
       bool tree=kind>=6.;
       float dist=distance(base,cameraPosition);
       float fade=flower?1.-smoothstep(22.+seed*8.,40.+seed*7.,dist):1.-smoothstep(91.,119.,dist);
+      fade*=smoothstep(.65,1.76,dist);
       if(fade<=0.){
         gl_Position=vec4(2.,2.,2.,1.);
         return;
       }
-      float h=flower?.46+seed*.47+(kind==2.?.14:0.):tree?2.15+2.12*seed:.62+.78*seed;
+      float h=flower?.52+seed*.49+(kind==2.?.14:0.):tree?2.15+2.12*seed:.62+.78*seed;
       float w=h*(tree?.74:flower?.57+.27*fract(seed*13.):1.32+.4*fract(seed*19.));
       float t=uv.y;
       vec2 side=normalize(vec2(cameraPosition.z-base.z,base.x-cameraPosition.x)+.00001);
@@ -196,7 +198,8 @@ function plantLayer(game) {
       vec4 atmosphere=atmosphereAt(p);
       light=daylight(normal,direct)*lightTint*atmosphere.w*(1.-.44*mask.g);
       light*=mix(vec3(.54,.62,.54),vec3(1.08,1.10,1.01),t);
-      if(flower) light*=vec3(1.27,1.19,1.32);
+      if(flower) light*=vec3(1.13,1.1,1.17);
+      light*=cloudLight(base.xz);
       haze=atmosphere.rgb;
       cutoff=(flower?.18:.41)-.14*smoothstep(6.,55.,dist)+.65*(1.-fade);
       gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
@@ -247,19 +250,21 @@ function blooms(i, j, canopyAt) {
   const x = i * 16, z = j * 16
   const elk = x > -208 && x < -48 && z > -32 && z < 112
   const basin = x > 720 && x < 836 && z > -726 && z < -610
-  const groups = elk || basin ? 32 : 12
+  const village = x >= -80 && x <= 64 && z >= 0 && z <= 112
+  const groups = elk || basin ? 40 : village ? 30 : 17
   for (let group = 0; group < groups; group++) {
     const cx = x + random() * 16, cz = z + random() * 16
     const forest = canopyAt(cx, cz) > .16 || (cx > 100 && cx < 440 && cz > 10 && cz < 201)
     const bend = fieldAt(cx * .06, cz * .06) - .5
     const valley = Math.hypot((cx + 122) / 61, (cz - 46 + (cx + 122) * .53 + bend * 24) / 31)
-    const bloom = forest ? 0 : basin && inMeadow(cx, cz) ? .58 : 1 - T.MathUtils.smoothstep(valley, .42, 1.1)
+    const verge = village ? .48 : .19
+    const bloom = forest ? 0 : basin && inMeadow(cx, cz) ? .72 : Math.max(verge, 1 - T.MathUtils.smoothstep(valley, .42, 1.1))
     const drift = fieldAt(cx * .091 + 19, cz * .12)
     const mix = fieldAt(cx * .062, cz * .09 + 8) + (random() - .5) * .28
     const kind = mix < .315 ? 1 : mix < .49 ? 0 : mix < .74 ? 2 : 3
     if (forest && kind !== 0) continue
-    if (group >= 12 && random() > bloom * (.32 + 1.55 * drift)) continue
-    const count = Math.min(12, Math.ceil(2 + random() * 4 + bloom * drift * 14))
+    if (group >= 14 && random() > bloom * (.32 + 1.55 * drift)) continue
+    const count = Math.min(12, Math.ceil(3 + random() * 4 + bloom * drift * 14))
     for (let n = 0; n < count; n++) {
       const span = (random() - .5) * (3 + 5 * bloom)
       const a = cx + span, b = cz + random() * 2.8 - 1.4 - span * .46
@@ -267,7 +272,7 @@ function blooms(i, j, canopyAt) {
       if (y < surfaceLevel(a, b) + .73 || (y > 69 && !inMeadow(a, b)) ||
           pathAt(a, b) > .05 || canopyAt(a, b) > .28 || clearGorge(a, b) || structure(a, b)) continue
       if (Math.abs(height(a + .7, b) - y) + Math.abs(height(a, b + .7) - y) > .31) continue
-      const species = random() < .26 * bloom ? (kind === 2 ? 0 : 2) : kind
+      const species = random() < .15 + .15 * bloom ? (kind === 2 ? 0 : 2) : kind
       flowers.push(a, y - .046, b, species + random() * .999)
     }
   }
@@ -277,6 +282,7 @@ function blooms(i, j, canopyAt) {
 export function understory(game, canopyAt, stamp, solids) {
   uniforms.plantMap = { value: atlas() }
   const { geometry, roots } = plantLayer(game)
+  const close = corollas(9 * flowersPerCell, game)
   const groves = new Map()
   for (let i = -64; i < 64; i++) {
     for (let j = -64; j < 32; j++) {
@@ -302,6 +308,7 @@ export function understory(game, canopyAt, stamp, solids) {
     if (x === lastX && z === lastZ) return
     lastX = x
     lastZ = z
+    close.reset()
     let offset = 0
     for (let i = x - 8; i <= x + 8; i++) {
       for (let j = z - 8; j <= z + 8; j++) {
@@ -322,12 +329,14 @@ export function understory(game, canopyAt, stamp, solids) {
           const flowers = cache.get(key) ?? blooms(i, j, canopyAt)
           cache.delete(key)
           cache.set(key, flowers)
+          if (Math.abs(i - x) <= 1 && Math.abs(j - z) <= 1) close.append(flowers)
           roots.array.set(flowers, offset)
           offset += flowers.length
         }
       }
     }
     while (cache.size > 81) cache.delete(cache.keys().next().value)
+    close.upload()
     geometry.instanceCount = offset / 4
     roots.clearUpdateRanges()
     if (offset) roots.addUpdateRange(0, offset)

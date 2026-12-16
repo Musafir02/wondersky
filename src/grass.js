@@ -43,14 +43,14 @@ function meadowAtlas() {
     ctx.rect(3, 2, 250, 254)
     ctx.clip()
     const reed = kind === 3
-    const count = [63, 82, 65, 31][kind]
+    const count = [90, 109, 88, 42][kind]
     const spread = [139, 81, 88, 34][kind]
     for (let i = 0; i < count; i++) {
       const x = 8 + random() * 240
       const bend = (random() - .5) * spread + Math.sin(x * .076 + kind) * 9
       const edge = Math.min(1, x / 45, (256 - x) / 45)
       const length = (90 + random() * 140) * (1 - Math.abs(bend) * .003) * (.44 + .56 * edge)
-      const width = [2.95, 2.35, 2.78, 3.3][kind] * (.84 + random() * 1.94)
+      const width = [2.05, 1.86, 2.17, 3.1][kind] * (.84 + random() * 1.94)
       ctx.fillStyle = shades[Math.floor(random() * shades.length)]
       ctx.globalAlpha = (.7 + random() * .3) * edge
       const foot = 260 - random() * 16
@@ -104,17 +104,17 @@ function meadowAtlas() {
   return texture
 }
 
-function blades() {
+function blades(count) {
   const vertices = [], indices = [], tones = []
   const random = mulberry32(362)
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < count; i++) {
     const angle = i * 2.4 + random() * .6
     const x = Math.sin(angle), z = Math.cos(angle)
-    const h = .56 + .57 * random()
+    const h = .68 + .52 * random()
     const root = .08 + .49 * random()
     const lean = .11 + random() * .46
-    const thickness = .018 + random() * .021
-    const tone = .69 + random() * .59
+    const thickness = .016 + random() * .018
+    const tone = .82 + random() * .37
     const start = vertices.length / 3
     for (const t of [0, .4, .75]) {
       const radius = root + lean * t * t
@@ -135,12 +135,12 @@ function blades() {
   return geometry
 }
 
-function grassBatch(capacity, layer, game) {
+function grassBatch(capacity, layer, game, bladeCount) {
   const close = layer === 'blades'
   const short = layer === 'short'
   const buffer = new T.InstancedInterleavedBuffer(new Float32Array(capacity * 8), 8)
   buffer.setUsage(T.DynamicDrawUsage)
-  const geometry = new T.InstancedBufferGeometry().copy(close ? blades() : new T.PlaneGeometry(1, 1))
+  const geometry = new T.InstancedBufferGeometry().copy(close ? blades(bladeCount) : new T.PlaneGeometry(1, 1))
   geometry.setAttribute('root', new T.InterleavedBufferAttribute(buffer, 4, 0))
   geometry.setAttribute('traits', new T.InterleavedBufferAttribute(buffer, 4, 4))
   geometry.instanceCount = 0
@@ -162,7 +162,7 @@ function grassBatch(capacity, layer, game) {
       float canopy=fract(traits.y);
       float dist=distance(cameraPosition,root.xyz);
       #ifdef BLADES
-        float fade=1.-smoothstep(4.5,7.95,dist);
+        float fade=1.-smoothstep(5.8,7.95,dist);
       #elif defined(SHORT_GRASS)
         float fade=(1.-smoothstep(8.+seed*3.,15.9,dist))*step(kind,2.);
         kind=step(.41,fract(seed*23.));
@@ -171,6 +171,7 @@ function grassBatch(capacity, layer, game) {
         if(seed<.2) fade=1.-smoothstep(14.+seed*30.,32.+seed*40.,dist);
         if(seed<.04) fade=1.-smoothstep(31.+seed*450.,72.+seed*600.,dist);
       #endif
+      fade*=smoothstep(.65,1.76,dist);
       if(fade<=0.){
         gl_Position=vec4(2.,2.,2.,1.);
         return;
@@ -183,7 +184,7 @@ function grassBatch(capacity, layer, game) {
         float angle=seed*6.283;
         vec2 spread=mat2(cos(angle),sin(angle),-sin(angle),cos(angle))*position.xz;
         vec2 offset=spread*min(.55,root.w);
-        sway+=.05*sin(phase*2.7+tone*15.);
+        sway+=.066*sin(phase*2.7+tone*15.);
       #else
         float t=uv.y;
         vec2 side=normalize(vec2(cameraPosition.z-base.y,base.x-cameraPosition.x)+.00001);
@@ -232,14 +233,20 @@ function grassBatch(capacity, layer, game) {
       if(kind==2.) grass*=vec3(1.08,.97,1.05);
       if(kind==3.) grass*=vec3(.81,.91,.83);
       float distanceMix=smoothstep(6.,30.,dist);
-      vec3 gradient=mix(vec3(.51,.66,.72),vec3(1.55,1.36,1.20),t);
+      vec3 gradient=mix(vec3(.51,.63,.69),vec3(1.39,1.28,1.17),smoothstep(.01,1.,t));
       light*=grass*mix(gradient,vec3(1.16),distanceMix*.77);
       light*=1.-.29*press;
       light*=(.92+.18*fract(seed*15.))*(1.-.32*mask.g);
       light*=1.+.12*(1.-direct)*skyState.x*(1.-skyState.z);
       #ifdef BLADES
-        light*=vec3(.77,.83,.65)*tone;
+        light*=vec3(.96,.95,.89)*tone;
+        light+=vec3(.21,.13,.026)*smoothstep(.67,1.18,t)*direct;
       #endif
+      // The upper leaves catch the sun in bands as gusts pass through.
+      float crest=smoothstep(.53,.97,gust)*smoothstep(.48,.97,t)*direct;
+      light+=vec3(.135,.079,.012)*crest;
+      light*=cloudLight(base);
+      light/=1.+max(vec3(0.),light-.85)*.59;
       vec4 atmosphere=atmosphereAt(p);
       light*=lightTint*atmosphere.w;
       haze=atmosphere.rgb;
@@ -345,7 +352,7 @@ function scatter(i, j, side, canopyAt, density) {
     const wild = T.MathUtils.smoothstep(.72 * growth + .28 * patch, .64, .84)
     const heightMix = Math.max(stand, wild) * (1 - T.MathUtils.smoothstep(slope, .035, .14))
     const tallStand = heightMix * (1 - T.MathUtils.smoothstep(canopy, .05, .45)) * (1 - T.MathUtils.smoothstep(trail, 0, .23))
-    let h = (.22 + size * .18 + tall * (.21 + size * .31)) * (1 - .48 * canopy) * (1 - trail) ** 2
+    let h = (.24 + size * .18 + tall * (.21 + size * .31)) * (1 - .48 * canopy) * (1 - trail) ** 2
     let kind = random() < .46 + .5 * canopy - .35 * tall ? 0 : 1
     if (reed) {
       kind = 3
@@ -360,6 +367,9 @@ function scatter(i, j, side, canopyAt, density) {
     data[offset++] = x
     data[offset++] = y - .042
     data[offset++] = z
+    // Feather the hard half-metre mask edge with short, scattered growth.
+    if (!reed && trail < .05 && (pathAt(x+.39,z) + pathAt(x-.39,z) +
+        pathAt(x,z+.39) + pathAt(x,z-.39)) > .45) h *= .28 + size * .49
     data[offset++] = h
     data[offset++] = seed
     data[offset++] = kind + canopy * .999
@@ -373,7 +383,7 @@ export function groundCover(game, canopyAt) {
   uniforms.meadowMap = { value: meadowAtlas() }
   uniforms.fieldGrain = { value: fieldGrain() }
   const compact = matchMedia('(pointer:coarse)').matches
-  const side = compact ? 19 : 22
+  const side = compact ? 22 : 27
   const density = side * side
   const cache = new Map()
   const offsets = []
@@ -391,7 +401,7 @@ export function groundCover(game, canopyAt) {
   offsets.sort((a, b) => a.distance - b.distance)
   const tufts = grassBatch(capacity, 'tufts', game)
   const low = grassBatch(25 * density, 'short', game)
-  const detail = compact ? null : grassBatch(9 * density, 'blades', game)
+  const detail = grassBatch(9 * density, 'blades', game, compact ? 9 : 23)
   const nearby = []
   const view = new T.Frustum()
   const projection = new T.Matrix4()
@@ -401,7 +411,7 @@ export function groundCover(game, canopyAt) {
     low.reset()
     nearby.length = 0
     for (const { i, j, distance, count } of offsets) {
-      const key = ((u + i) * 512 + v + j) * 512 + count
+      const key = ((u + i) * 512 + v + j) * (density + 1) + count
       const chunk = cache.get(key) ?? scatter(u + i, v + j, side, canopyAt, count)
       cache.delete(key)
       cache.set(key, chunk)
@@ -415,7 +425,6 @@ export function groundCover(game, canopyAt) {
   }
   return function update(u, v, changed) {
     if (changed) stream(u, v)
-    if (!detail) return
     view.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
     detail.reset()
     for (const chunk of nearby) detail.appendVisible(chunk, view, bounds)

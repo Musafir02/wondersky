@@ -148,9 +148,9 @@ vec4 atmosphereAt(vec3 p){
   // Preserve foreground contrast, then separate successive ridges with sky light.
   float ridge=smoothstep(85.,490.,dist)*smoothstep(24.,155.,p.y);
   float valley=exp(-max(0.,p.y+cameraPosition.y)*.019);
-  float density=.00184+.00094*ridge+.00091*valley+.0017*glow;
+  float density=.00157+.00079*ridge+.00076*valley+.00128*glow;
   vec3 horizon=mix(hazeColor,vec3(1.,.88,.69)*lightTint,glow*skyState.x*(1.-skyState.z));
-  vec3 haze=mix(horizon*vec3(.59,.81,1.07),horizon,smoothstep(90.,710.,dist));
+  vec3 haze=mix(horizon*vec3(.7,.88,1.09),horizon,smoothstep(90.,710.,dist));
   float transmission=exp(-density*max(0.,dist-9.));
   float fog=fogAmount(dist,p.y);
   return vec4(mix(haze*(1.-transmission),hazeColor,fog),transmission*(1.-fog));
@@ -159,13 +159,20 @@ vec3 air(vec3 col,vec3 p){
   vec4 atmosphere=atmosphereAt(p);
   return col*lightTint*atmosphere.w+atmosphere.rgb;
 }
+// Broad moving shade unifies the grass and the slopes below the cloud banks.
+float cloudLight(vec2 q){
+  vec2 uv=q*.0015+vec2(-.0024,-.0008)*clockTime;
+  float field=textureLod(waveMap,uv,3.).g;
+  return 1.-.24*skyState.x*(1.-skyState.z)*smoothstep(.49,.63,field);
+}
 vec3 daylight(vec3 n,float s){
   float incidence=dot(n,lightDirection());
-  float band=.62*smoothstep(-.10,.16,incidence)+.38*smoothstep(.22,.86,incidence);
-  float beam=band*smoothstep(.03,.87,s)*smoothstep(0.,.13,abs(sun.y));
-  vec3 skylight=mix(vec3(.48,.51,.70),vec3(.67,.80,1.02),n.y*.5+.5);
-  vec3 key=mix(vec3(.64,.43,.14),vec3(.77,.44,.08),lowSun);
-  return mix(skylight+key*beam,vec3(.83,.9,.99)*(.85+.15*n.y),skyState.z*.86);
+  float band=.43*smoothstep(-.18,.20,incidence)+.57*smoothstep(.06,.95,incidence);
+  float beam=band*smoothstep(.0,.95,s)*smoothstep(0.,.15,abs(sun.y));
+  vec3 skylight=mix(vec3(.48,.52,.65),vec3(.68,.81,1.),n.y*.5+.5);
+  vec3 key=mix(vec3(.53,.36,.13),vec3(.63,.39,.11),lowSun);
+  vec3 lit=skylight+key*beam;
+  return mix(lit,vec3(.83,.9,.99)*(.85+.15*n.y),skyState.z*.86);
 }
 `
 const playerShadow = `
@@ -202,7 +209,7 @@ vec3 meadowTint(vec2 q,float warmth){
   float dry=textureLod(fieldGrain,(q*.052+.5)/256.,0.).r;
   float variation=textureLod(fieldGrain,(q*.31+.5)/256.,0.).r;
   float straw=smoothstep(.62,.83,dry*.67+variation*.22+warmth*.11);
-  vec3 leaf=mix(vec3(.19,.55,.39),vec3(.51,.78,.26),smoothstep(.2,.83,variation*.43+dry*.57));
+  vec3 leaf=mix(vec3(.18,.53,.385),vec3(.57,.795,.235),smoothstep(.2,.83,variation*.43+dry*.57));
   return mix(leaf,vec3(.86,.77,.32),straw);
 }
 `
@@ -306,14 +313,14 @@ export function terrain(build) {
       #endif
       float beach=(1.-smoothstep(.27,1.25,p.y+.8*(grain-.45)))*(1.-steep);
       base=mix(base,gravel,beach);
-      vec3 tread=mix(vec3(.71,.49,.30),vec3(.91,.72,.44),.53*worn+.25*sweep+.14*stroke);
+      vec3 tread=mix(vec3(.66,.495,.33),vec3(.875,.743,.49),.53*worn+.25*sweep+.14*stroke);
       tread=mix(tread,vec3(.68,.64,.59),smoothstep(75.,144.,p.y)*.74);
       base=mix(base,tread,trail);
       base=mix(base,mix(gravel*.81,rock,steep),wet);
       float detail=1.-smoothstep(7.,28.,distance(p,cameraPosition));
       float chips=pebbles(q*.36+.09*brush,trail*(1.-worn)*.32+.05*trail);
       base=mix(base,mix(vec3(.61,.46,.32),vec3(.96,.85,.66),sweep),chips*detail);
-      vec3 lit=base*daylight(N,m.r)*(1.-m.g*.15);
+      vec3 lit=base*daylight(N,m.r)*(1.-m.g*.15)*cloudLight(q);
       lit+=vec3(.04,.05,.09)*(1.-m.r);
       #ifdef PLAYER
         float nearView=1.-smoothstep(17.,25.,distance(cameraPosition.xz,q));
@@ -387,8 +394,8 @@ export function sky() {
       vec2 wisps=texture2D(waveMap,uvSky*vec2(22.,4.)+.001*clockTime).rg-.5;
       vec2 bank=texture2D(skyMap,uvSky+wisps*vec2(.0012,.004)).rg;
       float cover=smoothstep(.22,.79,bank.r);
-      vec3 skyBlue=mix(vec3(.65,.895,1.),vec3(.105,.485,.945),smoothstep(.0,.87,y));
-      vec3 silver=mix(vec3(.68,.83,1.),vec3(1.,.99,.95),smoothstep(.25,.70,bank.g));
+      vec3 skyBlue=mix(vec3(.55,.845,1.),vec3(.088,.446,.904),smoothstep(.0,.72,y));
+      vec3 silver=mix(vec3(.62,.78,.97),vec3(1.,.99,.96),smoothstep(.30,.85,bank.g));
       vec3 photo=mix(skyBlue,silver,cover);
       vec3 night=mix(vec3(.105,.17,.295),vec3(.012,.026,.084),smoothstep(0.,1.,y));
       night+=silver*.105*cover+stars(d)*smoothstep(.02,.25,y)*.92*(1.-cover);
