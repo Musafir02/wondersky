@@ -21,3 +21,18 @@ export function mulberry32(seed) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296
   }
 }
+
+export function sampleHeight(heightField, x, z) {
+  const u = clamp(x + 1024, 0, 2047.999),
+    v = clamp(z + 1024, 0, 2047.999)
+  const i = Math.floor(u) + Math.floor(v) * 2049
+  const a = u % 1,
+    b = v % 1
+  return (
+    lerp(
+      lerp(heightField[i], heightField[i + 1], a),
+      lerp(heightField[i + 2049], heightField[i + 2050], a),
+      b,
+    ) / 64
+  )
+}

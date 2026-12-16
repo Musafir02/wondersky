@@ -1,3 +1,4 @@
+import { sampleCanopy } from './meadow.js'
 import { cameraView } from './visibility.js'
 import { beacon } from '../game/sights.js'
 import { orchard } from './orchard.js'
@@ -72,7 +73,7 @@ function foliageMaterial(game) {
   )
 }
 
-function crowns(data, material, bounds) {
+function crowns(data, material, bounds, cull) {
   const geometry = new T.InstancedBufferGeometry().copy(new T.PlaneGeometry(1, 1))
   geometry.setAttribute('root', new T.InstancedBufferAttribute(data, 4))
   geometry.instanceCount = data.length / 4
@@ -80,7 +81,7 @@ function crowns(data, material, bounds) {
   geometry.boundingSphere = bounds.getBoundingSphere(new T.Sphere())
   mesh.renderOrder = 1
   scene.add(mesh)
-  return geometry
+  cull?.(mesh)
 }
 
 function woodMaterial(game) {
@@ -161,8 +162,7 @@ function forestFloor() {
   }
   map.needsUpdate = true
   function canopyAt(x, z) {
-    if (x < -1024 || x >= 1024 || z < -1024 || z >= 1024) return 0
-    return data[Math.floor(z + 1024) * size + Math.floor(x + 1024)] / 255
+    return sampleCanopy(data, x, z)
   }
   return { canopyAt, stamp }
 }
@@ -250,11 +250,11 @@ export function plants(game = false, solids, cull) {
   const roots = new Float32Array(trees)
   const updateUnderstory = understory(game, canopyAt, stamp, solids)
   const foliage = foliageMaterial(game)
-  for (const grove of groves.values()) crowns(new Float32Array(grove.roots), foliage, grove.bounds)
+  for (const grove of groves.values()) crowns(new Float32Array(grove.roots), foliage, grove.bounds, cull)
   let maxPerCell = 0
   for (const group of cells.values()) maxPerCell = Math.max(maxPerCell, group.trees.length)
   const radiusCells = 9
-  const branches = conifers(game, Math.min(trees.length / 4, maxPerCell * (2 * radiusCells + 1) ** 2))
+  const branches = conifers(game, Math.min(trees.length / 4, maxPerCell * (2 * radiusCells + 1) ** 2), cull)
   const wood = woodMaterial(game)
   const trunk = new T.CylinderGeometry(.029, 1, 1, 12, 12, true)
   const pos = trunk.attributes.position
@@ -278,20 +278,21 @@ export function plants(game = false, solids, cull) {
     scene.add(mesh)
   }
   // The depth pass must retain trunks outside the player's view.
-  stems.count = logs.count = 0
+  stems.count = logs.count = shadows.count = 0
+  const captureShadows = game && cull?.(shadows)
   const captureStems = cull?.(stems)
   const captureLogs = cull?.(logs)
   const transform = new T.Matrix4()
   const cameraChanged = cameraView()
   let lastX, lastZ
-  return function update() {
-    const view = cameraChanged(camera)
+  return function update(hidden, chunks) {
+    const view = cameraChanged(camera, hidden)
     if (!view) return
     const u = Math.floor(camera.position.x / 8), v = Math.floor(camera.position.z / 8)
     const changed = lastX !== u || lastZ !== v
-    scatter(u, v, changed, view)
-    updateUnderstory(u, v, view)
-    if (!changed) return branches.update(false)
+    scatter(u, v, changed, view, hidden, chunks)
+    updateUnderstory(u, v, view, hidden)
+    if (!changed) return branches.update(false, view)
     lastX = u
     lastZ = v
     branches.reset()
@@ -318,16 +319,18 @@ export function plants(game = false, solids, cull) {
         }
       }
     }
-    branches.update(true)
+    branches.update(true, view)
     if (game) {
       shadows.count = stems.count
       shadows.instanceMatrix.array.set(stems.instanceMatrix.array.subarray(0, stems.count * 16))
-      shadows.instanceMatrix.needsUpdate = true
+      if (captureShadows) captureShadows()
+      else shadows.instanceMatrix.needsUpdate = true
     }
     if (cull) {
       captureStems()
       captureLogs()
     } else stems.instanceMatrix.needsUpdate = logs.instanceMatrix.needsUpdate = true
+    return true
   }
 }
 
@@ -432,7 +435,7 @@ export function rocks(colliders, contacts, cull) {
       matrices.forEach((m, i) => mesh.setMatrixAt(i, m))
       mesh.layers.enable(3)
       scene.add(mesh)
-      cull?.(mesh)
+      cull?.(mesh, { rocks: true })
     }
     return
   }

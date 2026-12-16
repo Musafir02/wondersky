@@ -33,28 +33,37 @@ function moisture(x, z, y, height) {
 
 // Keep every border sample regardless of the interior spacing. Neighbours
 // can then switch detail independently, even on a near-vertical snow face.
-function patch(x, z, step, height) {
+export function patchData(x, z, step, height) {
   const positions = [],
     normals = [],
     dampness = [],
     indices = []
   const grid = new Map()
+  const strips = []
+  let strip
   function point(i, j) {
     const key = i + j * 129
-    if (grid.has(key)) return grid.get(key)
+    let index = grid.get(key)
+    const y = index === undefined ? height(x + i, z + j) : positions[index * 3 + 1]
+    strip.low = Math.min(strip.low, y)
+    strip.high = Math.max(strip.high, y)
+    if (index !== undefined) return index
     const a = x + i,
-      b = z + j,
-      index = positions.length / 3
+      b = z + j
+    index = positions.length / 3
     grid.set(key, index)
-    const y = height(a, b)
     positions.push(a, y, b)
     dampness.push(moisture(a, b, y, height))
     normals.push(height(a - 1, b) - height(a + 1, b), 2, height(a, b - 1) - height(a, b + 1))
     return index
   }
   const size = 128
-  for (let i = 0; i < size; i += step)
-    for (let j = 0; j < size; j += step) {
+  const width = step <= 2 ? 16 : 8
+  const depth = step <= 2 ? 16 : 128
+  for (let a = 0; a < size; a += width) for (let b = 0; b < size; b += depth) {
+    strip = { start: indices.length, low: Infinity, high: -Infinity, a, b, width, depth }
+    strips.push(strip)
+    for (let i = a; i < a + width; i += step) for (let j = b; j < b + depth; j += step) {
       if (z + j === gorgeZ - 1 && x + i >= gorgeX - 7 && x + i < gorgeX + 7) continue
       if (step === 1 || (i > 0 && j > 0 && i + step < size && j + step < size)) {
         const a = point(i, j),
@@ -80,29 +89,187 @@ function patch(x, z, step, height) {
       edge(i + step, j + step, 0, -1, i + step === size)
       edge(i + step, j, -1, 0, j === 0)
     }
+  }
+  return {
+    positions: new Float32Array(positions), normals: new Float32Array(normals),
+    dampness: new Float32Array(dampness), indices: new Uint16Array(indices), strips,
+  }
+}
+
+export function geometryFor(x, z, { positions, normals, dampness, indices, strips }) {
+  for (let i = 0; i < strips.length; i++) {
+    const strip = strips[i]
+    strip.end = strips[i + 1]?.start ?? indices.length
+    strip.box = new T.Box3(
+      new T.Vector3(x + strip.a, strip.low, z + strip.b),
+      new T.Vector3(x + strip.a + strip.width, strip.high, z + strip.b + strip.depth),
+    ).expandByScalar(.01)
+  }
   const geom = new T.BufferGeometry()
-  geom.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
-  geom.setAttribute('normal', new T.Float32BufferAttribute(normals, 3))
-  geom.setAttribute('bankMoisture', new T.Float32BufferAttribute(dampness, 1))
-  geom.setIndex(indices)
+  geom.userData.strips = strips
+  geom.setAttribute('position', new T.BufferAttribute(positions, 3))
+  geom.setAttribute('normal', new T.BufferAttribute(normals, 3))
+  geom.setAttribute('bankMoisture', new T.BufferAttribute(dampness, 1))
+  if (strips[0].depth < 128) {
+    geom.userData.source = indices
+    geom.setIndex(new T.BufferAttribute(new Uint16Array(indices.length), 1).setUsage(T.DynamicDrawUsage))
+  } else geom.setIndex(new T.BufferAttribute(indices, 1))
   geom.computeBoundingSphere()
+  geom.computeBoundingBox()
+  geom.boundingBox.expandByScalar(.01)
   return geom
 }
+export function selectBlocks(geometry, frustum, floor) {
+  const { strips, source } = geometry.userData
+  const index = geometry.index
+  let count = 0, first = source.length, end = 0
+  for (const block of strips) {
+    if (block.box.max.y < floor || !frustum.intersectsBox(block.box)) {
+      block.offset = -1
+      continue
+    }
+    const size = block.end - block.start
+    if (block.offset !== count) {
+      block.offset = count
+      first = Math.min(first, count)
+      index.array.set(source.subarray(block.start, block.end), count)
+      end = count + size
+    }
+    count += size
+  }
+  geometry.setDrawRange(0, count)
+  if (end) {
+    index.clearUpdateRanges()
+    index.addUpdateRange(first, end - first)
+    index.needsUpdate = true
+  }
+}
+
+export function ridgeOcclusion(height) {
+  const cuts = new Map()
+  const eye = new T.Vector3()
+  function lowest(x, z, acrossX) {
+    const key = (x + 1024) * 4096 + (z + 1024) * 2 + Number(acrossX)
+    let low = cuts.get(key)
+    if (low === undefined) {
+      low = Infinity
+      for (let i = 0; i <= 8; i++) low = Math.min(low, acrossX ? height(x + i, z) : height(x, z + i))
+      cuts.set(key, low)
+    }
+    return low
+  }
+  function hidden(box) {
+    const { min, max } = box
+    const acrossX = Math.abs(min.z + max.z - 2 * eye.z) > Math.abs(min.x + max.x - 2 * eye.x)
+    const origin = acrossX ? eye.z : eye.x
+    const side = acrossX ? eye.x : eye.z
+    const a = (acrossX ? min.z : min.x) - origin
+    const b = (acrossX ? max.z : max.x) - origin
+    if (a * b <= 0) return false
+    const near = Math.min(Math.abs(a), Math.abs(b))
+    const far = Math.max(Math.abs(a), Math.abs(b))
+    const left = (acrossX ? min.x : min.z) - side
+    const right = (acrossX ? max.x : max.z) - side
+    const rise = max.y - eye.y
+    for (let d = 16; d < near - 4; d += Math.min(24, d * .55)) {
+      const line = Math.round((origin + Math.sign(a) * d) / 8) * 8
+      const delta = Math.abs(line - origin)
+      const top = eye.y + rise * delta / (rise > 0 ? near : far) + .12
+      const start = Math.floor((side + left * delta / (left < 0 ? near : far) - .02) / 8) * 8
+      const end = side + right * delta / (right > 0 ? near : far) + .02
+      if (end - start > 48) continue
+      const x0 = acrossX ? start : line, x1 = acrossX ? end : line
+      const z0 = acrossX ? line : start, z1 = acrossX ? line : end
+      if (Math.min(eye.x, x0) <= gorgeX + 8 && Math.max(eye.x, x1) >= gorgeX - 8 &&
+          Math.min(eye.z, z0) <= gorgeZ && Math.max(eye.z, z1) >= gorgeZ - 1) continue
+      if (x0 < -1024 || x1 > 1024 || z0 < -1024 || z1 > 512) continue
+      let blocked = true
+      for (let pos = start; pos < end; pos += 8) {
+        if (lowest(acrossX ? pos : line, acrossX ? line : pos, acrossX) <= top) {
+          blocked = false
+          break
+        }
+      }
+      if (blocked) return true
+    }
+    return false
+  }
+  return function prepare(camera, player) {
+    eye.copy(camera.position)
+    const half = Math.tan(camera.fov * Math.PI / 360)
+    const r = camera.near * Math.hypot(1, half, half * camera.aspect) + .05
+    if (Math.hypot(player.x - eye.x, player.z - eye.z) + r > 22 ||
+        eye.x < -1024 + r || eye.x > 1024 - r || eye.z < -1024 + r || eye.z > 512 - r) return null
+    for (let x = Math.floor(eye.x - r); x <= Math.ceil(eye.x + r); x++) {
+      for (let z = Math.floor(eye.z - r); z <= Math.ceil(eye.z + r); z++) {
+        if (height(x, z) >= eye.y - r) return null
+      }
+    }
+    return hidden
+  }
+}
+
 export function landscape(scene, mat, height) {
   const tiles = []
   for (let z = -1024; z < 512; z += 128)
     for (let x = -1024; x < 1024; x += 128) {
       tiles.push({ x, z, step: 0 })
     }
-  return function update(pos) {
+  const before = scene.onBeforeRender
+  const previous = new T.Matrix4()
+  let lastCamera, lastFloor
+  const frustum = new T.Frustum()
+  const projection = new T.Matrix4()
+  scene.onBeforeRender = function (renderer, world, camera, target) {
+    before.call(this, renderer, world, camera, target)
+    if (!camera.layers.isEnabled(0)) return
+    frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+    const floor = camera.userData.reflectionFloor ?? -Infinity
+    if (camera === lastCamera && floor === lastFloor && previous.equals(projection)) return
+    previous.copy(projection)
+    lastCamera = camera
+    lastFloor = floor
+    for (const { mesh } of tiles) {
+      if (!mesh) continue
+      const geometry = mesh.geometry
+      const box = geometry.boundingBox
+      if (box.max.y < floor || !frustum.intersectsSphere(geometry.boundingSphere) || !frustum.intersectsBox(box)) {
+        geometry.setDrawRange(0, 0)
+        continue
+      }
+      const { strips, source } = geometry.userData
+      if (source) {
+        selectBlocks(geometry, frustum, floor)
+        continue
+      }
+      let first = 0, last = strips.length - 1
+      while (first <= last && (strips[first].box.max.y < floor || !frustum.intersectsBox(strips[first].box))) first++
+      while (last >= first && (strips[last].box.max.y < floor || !frustum.intersectsBox(strips[last].box))) last--
+      if (first > last) geometry.setDrawRange(0, 0)
+      else geometry.setDrawRange(strips[first].start, strips[last].end - strips[first].start)
+    }
+  }
+  let lastX, lastZ
+  return function update(pos, chunks) {
+    const u = Math.floor(pos.x / 8), v = Math.floor(pos.z / 8)
+    const jobs = chunks && (u !== lastX || v !== lastZ) ? [] : null
+    lastX = u
+    lastZ = v
     for (const tile of tiles) {
       const { x, z } = tile
       const distance = Math.max(0, Math.abs(pos.x - x - 64) - 64, Math.abs(pos.z - z - 64) - 64)
       const cave = gorgeX >= x && gorgeX < x + 128 && gorgeZ >= z && gorgeZ < z + 128
       const ruins = x >= -384 && x <= -256 && (z === -128 || z === 0)
-      const step = cave || distance < 24 || (ruins && distance < 160) ? 1 : distance < 135 || ruins ? 2 : distance < 350 ? 4 : 8
+      const spacing = d => cave || d < 24 || (ruins && d < 160) ? 1 : d < 135 || ruins ? 2 : d < 350 ? 4 : 8
+      const step = spacing(distance)
+      if (jobs) {
+        for (const next of [spacing(distance - 18), spacing(distance + 18)]) {
+          if (next !== step) jobs.push({ key: [x, z, next].join(), x, z, step: next })
+        }
+      }
       if (tile.step === step) continue
-      const geometry = patch(x, z, step, height)
+      const data = chunks?.take([x, z, step].join()) ?? patchData(x, z, step, height)
+      const geometry = geometryFor(x, z, data)
       if (tile.mesh) {
         tile.mesh.geometry.dispose()
         tile.mesh.geometry = geometry
@@ -110,7 +277,9 @@ export function landscape(scene, mat, height) {
         tile.mesh = new T.Mesh(geometry, mat)
         scene.add(tile.mesh)
       }
+      lastCamera = null
       tile.step = step
     }
+    if (jobs) chunks.prefetch('terrain', jobs)
   }
 }

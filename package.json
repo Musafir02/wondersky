@@ -6,7 +6,7 @@
     "dev": "vite --host 0.0.0.0 --port 3000",
     "build": "vite build",
     "offline": "npm run build && python3 tools/offline.py",
-    "test": "node tools/physics-test.mjs && node tools/model-test.mjs && node tools/mixamo-test.mjs"
+    "test": "node tools/visibility-test.mjs && node tools/physics-test.mjs && node tools/model-test.mjs && node tools/mixamo-test.mjs"
   },
   "dependencies": {
     "three": "0.180.0"

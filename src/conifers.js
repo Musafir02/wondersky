@@ -183,7 +183,7 @@ void main(){
   #endif
 }`
 
-export function conifers(game, capacity) {
+export function conifers(game, capacity, cull) {
   uniforms.needleMap = { value: needles() }
   const material = shader(branch, foliage, {
     defines: game ? { GAME: 1 } : {}, side: T.DoubleSide, alphaToCoverage: true,
@@ -198,12 +198,10 @@ export function conifers(game, capacity) {
     mesh.frustumCulled = false
     if (game) mesh.layers.set(shadow ? 4 : 1)
     scene.add(mesh)
-    return { geometry, roots }
+    return { geometry, roots, capture: shadow && cull?.(mesh, { branches: true }) }
   }
   const visible = Array.from({ length: 6 }, (_, i) => batch(i % 3, i >= 3, false))
   const casters = game ? [0, 1, 2].map(type => batch(type, true, true)) : []
-  const view = new T.Frustum()
-  const projection = new T.Matrix4()
   const bounds = new T.Sphere()
   const nearby = new Float32Array(capacity * 4)
   let count = 0
@@ -229,9 +227,11 @@ export function conifers(game, capacity) {
       roots.setXYZW(geometry.instanceCount++, x, z, h, packed)
     }
   }
-  function update(changed) {
-    if (changed) upload(casters)
-    view.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+  function update(changed, view) {
+    if (changed) {
+      if (cull) for (const caster of casters) caster.capture()
+      else upload(casters)
+    }
     for (const { geometry } of visible) geometry.instanceCount = 0
     for (let i = 0; i < count; i += 4) {
       const x = nearby[i], z = nearby[i + 1], h = nearby[i + 2], packed = nearby[i + 3]
