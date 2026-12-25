@@ -164,7 +164,7 @@ export function builders(solids, seed, structural = false) {
     }
     return { box, prism, arch, world, solid, spire, drum }
   }
-  function finish() {
+  function finish(moving = false) {
     const geo = new T.BufferGeometry()
     geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
     geo.setAttribute('normal', new T.Float32BufferAttribute(normals, 3))
@@ -172,6 +172,7 @@ export function builders(solids, seed, structural = false) {
     geo.setAttribute('finish', new T.Float32BufferAttribute(finishes, 2))
     geo.setIndex(indices)
     const mesh = new T.Mesh(geo, surfaces())
+    mesh.userData.staticBuilding = !moving
     mesh.layers.enable(3)
     scene.add(mesh)
     return mesh

@@ -1,3 +1,4 @@
+import { quality, tier } from '../game/quality.js'
 import * as T from 'three'
 import { scene, camera, shader, uniforms, heightField } from './world.js'
 import { lake as basin, waterLevel } from '../game/alpine.js'
@@ -36,8 +37,11 @@ function flowTexture() {
 export function water(renderer, game = false) {
   uniforms.flowMap = { value: flowTexture() }
   if (game) uniforms.wake = { value: new T.Vector4() }
-  const mirror = new T.WebGLRenderTarget(game ? 640 : 1024, game ? 360 : 576)
+  const mirror = new T.WebGLRenderTarget(game ? tier(16, 16, 384, 640) : 1024, game ? tier(9, 9, 216, 360) : 576)
   uniforms.reflection = { value: mirror.texture }
+  // Keep reflected landmarks anchored to their world positions when reusing
+  // a cached frame during small camera movements.
+  uniforms.reflectionView = { value: new T.Matrix4() }
   const depths = new Uint8Array(heightField.length)
   for (let i = 0; i < depths.length; i++) {
     const level = waterLevel(i % 2049 - 1024, Math.floor(i / 2049) - 1024)
@@ -51,13 +55,14 @@ export function water(renderer, game = false) {
     `
     varying vec3 p;
     varying vec4 screen;
+    uniform mat4 reflectionView;
     void main(){
       p=position;
       float sea=smoothstep(201.,329.,p.z);
       p.y+=sea*(.14*sin(p.z*.93+clockTime*1.54+sin(p.x*.39))+
           .077*sin(dot(p.xz,vec2(.44,.68))+clockTime*1.85));
-      screen=projectionMatrix*viewMatrix*vec4(p,1.);
-      gl_Position=screen;
+      gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+      screen=${game && quality === 2 ? 'reflectionView*vec4(p,1.)' : 'gl_Position'};
     }`,
     `
     varying vec3 p;
@@ -102,7 +107,9 @@ export function water(renderer, game = false) {
       float fres=pow(1.-clamp(dot(N,V),0.,1.),3.8);
       vec2 st=screen.xy/screen.w*vec2(.5,-.5)+.5;
       vec2 offset=slope*vec2(.28,.39)*smoothstep(0.,.083,depth);
-      vec3 refl=texture2D(reflection,clamp(st+offset,.002,.998)).rgb;
+      vec3 refl=${game && quality < 2
+        ? 'mix(vec3(.16,.32,.38),vec3(.52,.68,.79),clamp(fres+swell.z*.16,0.,1.))*lightTint'
+        : 'texture2D(reflection,clamp(st+offset,.002,.998)).rgb'};
       refl=max(refl,vec3(.065,.145,.17)*lightTint);
       refl=mix(refl,(vec3(.44,.61,.71)+swell.z*.24)*lightTint,sea*.31);
       float glint=pow(max(0.,dot(reflect(-V,N),lightDirection())),1170.)*(1.-skyState.z);
@@ -173,8 +180,50 @@ export function water(renderer, game = false) {
   const tarn = new T.Mesh(sheet, material)
   tarn.renderOrder = 10
   scene.add(tarn)
+  // Ask WebGL whether any water samples passed the main depth test. Never
+  // wait for a result. A new view or missing result defaults to drawing.
+  const gl = renderer.getContext()
+  const depthTests = []
+  if (game && quality >= 2) for (const surface of [lake, tarn]) {
+    const query = gl.createQuery()
+    if (!query) continue
+    const matrix = new T.Matrix4()
+    const submitted = new T.Matrix4()
+    let pending = false, active = false, visible = true
+    surface.onBeforeRender = (_renderer, _scene, view) => {
+      if (view !== camera || pending) return
+      gl.beginQuery(gl.ANY_SAMPLES_PASSED_CONSERVATIVE, query)
+      submitted.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse)
+      active = true
+    }
+    surface.onAfterRender = () => {
+      if (!active) return
+      gl.endQuery(gl.ANY_SAMPLES_PASSED_CONSERVATIVE)
+      pending = true
+      active = false
+    }
+    depthTests.push((projection, frustum) => {
+      if (pending && gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) {
+        visible = !submitted.equals(projection) || gl.getQueryParameter(query, gl.QUERY_RESULT)
+        pending = false
+      }
+      if (!matrix.equals(projection)) {
+        visible = true
+        matrix.copy(projection)
+      }
+      return visible && frustum.intersectsObject(surface)
+    })
+  }
   const reverse = camera.clone()
+  const projection = new T.Matrix4()
+  const frustum = new T.Frustum()
   return function reflect() {
+    projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+    frustum.setFromProjectionMatrix(projection)
+    let seen = false
+    for (const test of depthTests) if (test(projection, frustum)) seen = true
+    if (depthTests.length === 2 && !seen) return false
+    uniforms.reflectionView.value.copy(projection)
     reverse.copy(camera)
     const alpine = camera.position.x > 380 && camera.position.z < -390
     reverse.userData.reflectionFloor = alpine ? basin.level : 0

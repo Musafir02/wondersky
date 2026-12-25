@@ -1,3 +1,4 @@
+import { graphics } from './quality.js'
 import { reflectionCache } from './pass-cache.js'
 import { chunkStream } from '../src/chunks.js'
 import { instanceCulling } from '../src/visibility.js'
@@ -24,15 +25,13 @@ import { makeRegions } from './settlements.js'
 
 const status = document.getElementById('loading')
 async function play() {
-  const renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
+  const options = graphics()
+  const renderer = new T.WebGLRenderer({ antialias: options.antialias, powerPreference: 'high-performance' })
   document.body.appendChild(renderer.domElement)
   const compact = matchMedia('(pointer:coarse)').matches
+  const display = options.configure(renderer)
   function resize() {
-    const budget = compact ? 1200000 : 2600000
-    renderer.setPixelRatio(
-      Math.min(devicePixelRatio, 2, Math.max(1, Math.sqrt(budget / (innerWidth * innerHeight)))),
-    )
-    renderer.setSize(innerWidth, innerHeight)
+    display.resize()
     camera.aspect = innerWidth / innerHeight
     camera.fov = camera.aspect < 0.95 ? 63 : 54
     camera.updateProjectionMatrix()
@@ -61,6 +60,7 @@ async function play() {
   eastScenery(solids)
   const animateLandmarks = landmarks(solids, contacts)
   const shadeRegions = makeRegions(renderer, solids, compact, contacts)
+  cull.buildings()
   const climate = atmosphere(compact)
   const game = controls(renderer.domElement, solids)
   const hiker = await makeHiker(scene, asset('Mixamo.glb'), game.footHeight)
@@ -77,9 +77,11 @@ async function play() {
     requestAnimationFrame(tick)
     const dt = Math.min(clock.getDelta(), 0.12)
     if (hud.paused || document.hidden) {
+      display.sample(0)
       audio(player, time, true)
       return
     }
+    display.sample(performance.now())
     time += dt
     uniforms.clockTime.value = time
     animateLandmarks(time)
@@ -88,9 +90,9 @@ async function play() {
     for (let i = 0; i < steps; i++) game.step(dt / steps, time)
     game.follow()
     brush(player, dt, height(player.x, player.z))
-    ground(player, chunks)
     contacts.update(camera.position)
     hidden = ridges(camera, player)
+    ground(player, chunks, { camera, hidden })
     const movedCell = cover(hidden, chunks)
     const step = hiker.pose({ ...player, speed: player.gait || 0, rain: skyConditions.rain }, time, dt)
     wing(player, time)

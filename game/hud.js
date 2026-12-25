@@ -62,7 +62,8 @@ export function setupHud(controls, survey, climate) {
     if (sampleStart !== null) {
       const elapsed = now - sampleStart
       if (elapsed < 500) return
-      reading.textContent = Math.round((frame - firstFrame) * 1000 / elapsed)
+      const fps = (frame - firstFrame) * 1000 / elapsed
+      reading.textContent = fps < 1 ? fps.toFixed(2) : Math.round(fps)
     }
     sampleStart = now
     firstFrame = frame

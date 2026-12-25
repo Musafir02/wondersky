@@ -77,7 +77,7 @@ function turningSails(y, angle) {
   const hub = wheel.site(0,0,0)
   hub.box(0,-.69,-.68,1.38,1.38,2.26,wood)
   hub.box(0,-.52,.51,1.04,1.04,.24,gold,1,false,.785)
-  const rotor = wheel.finish()
+  const rotor = wheel.finish(true)
   rotor.position.set(mill.x + 4.95*sin(angle),y+18.13,mill.z + 4.95*cos(angle))
   rotor.rotation.order = 'YXZ'
   rotor.rotation.y = angle
@@ -122,7 +122,7 @@ function sunGarden(site, solids) {
   for (let i = 0; i < 4; i++) box(0,-.08,0,3.6,.16,.18,gold,1,false,i*PI/4)
   box(0,-.8,0,1.6,1.6,.56,gold,1,false,.785)
   box(0,-.58,0,1.16,1.16,.72,lantern,1,false,.785)
-  const gem = star.finish()
+  const gem = star.finish(true)
   gem.position.set(x,y+5.45,z)
   gem.rotation.y = angle
   return gem
@@ -140,7 +140,7 @@ function sailboat(solids, x, z, angle, cloth) {
   prism([[-3.73,2.46],[-.43,2.46],[-.43,3.12],[-3.34,3.12]],0,.11,cloth)
   box(-1.41,4.28,0,1.12,1.12,.14,gold,1,false,PI/4)
   boat.site(x,0,z,angle).solid(0,-1,0,8.6,2.12,2.92)
-  const hull = boat.finish()
+  const hull = boat.finish(true)
   hull.position.set(x,0,z)
   hull.rotation.order = 'YXZ'
   hull.rotation.y = angle

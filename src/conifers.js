@@ -1,3 +1,4 @@
+import { treeRange } from '../game/quality.js'
 import * as T from 'three'
 import { camera, scene, shader, uniforms } from './world.js'
 import { mulberry32 } from './core.js'
@@ -120,7 +121,7 @@ void main(){
   radial*=.84+.37*fract(seed*43.);
   radial+=vec2(1.,.38)*wind;
   radial+=rot*vec2(.024*position.y*position.y,0.);
-  float d=distance(cameraPosition.xz,root.xy);
+  float d=distance(cameraPosition.xz,root.xy)/TREE_RANGE;
   float y=position.y-bend*(1.-smoothstep(12.,21.+seed*9.,d));
   if(h<5.) y=pow(max(y,0.),1.38);
   p=base+h*vec3(radial.x,y,radial.y);
@@ -157,7 +158,9 @@ void main(){
 
 const foliage = `
 uniform sampler2D needleMap;
+#ifndef FAST_SHADOWS
 uniform vec3 hikerFocus;
+#endif
 varying vec2 st;
 varying vec3 tint,haze,p;
 varying float cutoff;
@@ -179,12 +182,13 @@ void main(){
     #endif
     float value=needles.g/needles.a;
     vec3 pigment=mix(vec3(.09,.34,.36),vec3(.42,.72,.36),smoothstep(.15,.56,value));
-    gl_FragColor=vec4(pigment*tint+haze,coverage);
+    gl_FragColor=vec4(pigment*tint+haze,plantCoverage(coverage));
   #endif
 }`
 
 export function conifers(game, capacity, cull) {
   uniforms.needleMap = { value: needles() }
+  const range = treeRange()
   const material = shader(branch, foliage, {
     defines: game ? { GAME: 1 } : {}, side: T.DoubleSide, alphaToCoverage: true,
   })
@@ -237,11 +241,11 @@ export function conifers(game, capacity, cull) {
       const x = nearby[i], z = nearby[i + 1], h = nearby[i + 2], packed = nearby[i + 3]
       const seed = packed - Math.floor(packed)
       const d2 = (x - camera.position.x) ** 2 + (z - camera.position.z) ** 2
-      if (d2 > (58 + seed * 5) ** 2) continue
+      if (d2 > ((58 + seed * 5) * range) ** 2) continue
       bounds.center.set(x, Math.floor(packed) / 64 + h * .5, z)
       bounds.radius = h * .61
       if (!view.intersectsSphere(bounds)) continue
-      const lod = d2 < (21 + seed * 9) ** 2 ? 0 : 3
+      const lod = d2 < ((21 + seed * 9) * range) ** 2 ? 0 : 3
       const { geometry, roots } = visible[lod + Math.floor(seed * 3)]
       roots.setXYZW(geometry.instanceCount++, x, z, h, packed)
     }

@@ -1,3 +1,4 @@
+import { tier, quality } from './quality.js'
 import * as T from 'three'
 import { regionalLight, uniforms } from '../src/world.js'
 
@@ -99,7 +100,8 @@ export function receiveSunlight(root) {
 }
 
 export function regionalShadows(renderer, scene, compact) {
-  const grove = shadowMap(compact ? 1024 : 2048)
+  const size = Math.min(compact ? 1024 : 2048, tier(512, 1024, 1024, 2048))
+  const grove = shadowMap(size)
   const local = new T.OrthographicCamera(-40, 40, 40, -40, 1, 181)
   local.layers.set(4)
   uniforms.pineLight = { value: new T.Matrix4() }
@@ -108,7 +110,7 @@ export function regionalShadows(renderer, scene, compact) {
   const previousSun = new T.Vector3()
   function drawTrees(player, sun) {
     const dx = player.x - focus.x, dy = player.y + 6 - focus.y, dz = player.z - focus.z
-    if (dx*dx + dy*dy + dz*dz < 9 && previousSun.distanceToSquared(sun) < .000009 && previousSun.y * sun.y > 0) return
+    if (dx*dx + dy*dy + dz*dz < tier(64, 36, 16, 9) && previousSun.distanceToSquared(sun) < .000009 && previousSun.y * sun.y > 0) return
     focus.set(player.x, player.y + 6, player.z)
     previousSun.copy(sun)
     local.position.copy(sun).multiplyScalar(sun.y < 0 ? -90 : 90).add(focus)
@@ -135,7 +137,7 @@ export function regionalShadows(renderer, scene, compact) {
     drawTrees(player, sun)
     let entry = maps.get(target.x)
     if (!entry) {
-      entry = { map: shadowMap(compact ? 1024 : 2048), last: new T.Vector3(), matrix: new T.Matrix4() }
+      entry = { map: shadowMap(size), last: new T.Vector3(), matrix: new T.Matrix4() }
       maps.set(target.x, entry)
     }
     const { map, last, matrix } = entry
@@ -157,6 +159,9 @@ export function regionalShadows(renderer, scene, compact) {
 // An orthographic depth pass covering just the hiker. Sample it in world
 // space on both sides of tile boundaries, even when the terrain LOD changes.
 export function shadowPass(renderer, scene, avatar) {
+  uniforms.hikerFocus = { value: new T.Vector3() }
+  const focus = p => uniforms.hikerFocus.value.set(p.x, p.y + 1.05, p.z)
+  if (quality < 2) return focus
   const light = new T.OrthographicCamera(-1.85, 1.85, 1.85, -1.85, 0.1, 15)
   const map = shadowMap(256)
   const depth = new T.MeshDepthMaterial({ side: T.DoubleSide })
@@ -165,9 +170,8 @@ export function shadowPass(renderer, scene, avatar) {
   const matrix = new T.Matrix4()
   uniforms.hikerLight = { value: matrix }
   uniforms.hikerDepth = { value: map.depthTexture }
-  uniforms.hikerFocus = { value: new T.Vector3() }
   return function draw(p) {
-    uniforms.hikerFocus.value.set(p.x, p.y + 1.05, p.z)
+    focus(p)
     light.position.copy(uniforms.sun.value).multiplyScalar(uniforms.sun.value.y < 0 ? -6 : 6)
     light.position.x += p.x
     light.position.y += p.y + 0.8
