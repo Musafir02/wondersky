@@ -1,3 +1,4 @@
+import { tier, grassRange } from '../game/quality.js'
 import { gpuMeadow } from './gpu-meadow.js'
 import { plantCell } from './visibility.js'
 import * as T from 'three'
@@ -124,6 +125,7 @@ function blades(count) {
 }
 
 function grassBatch(capacity, layer, game, bladeCount) {
+  const range = grassRange()
   const close = layer === 'blades'
   const short = layer === 'short'
   const buffer = new T.InstancedInterleavedBuffer(new Float32Array(capacity * 8), 8)
@@ -157,7 +159,7 @@ function grassBatch(capacity, layer, game, bladeCount) {
       #else
         float fade=1.-smoothstep(10.+seed*5.,17.+seed*7.,dist);
         if(seed<.2) fade=1.-smoothstep(14.+seed*30.,32.+seed*40.,dist);
-        if(seed<.04) fade=1.-smoothstep(31.+seed*450.,72.+seed*600.,dist);
+        if(seed<.04) fade=1.-smoothstep(${range.fade}.+seed*${range.fadeSpread}.,${range.start}.+seed*${range.spread}.,dist);
       #endif
       fade*=smoothstep(.65,1.76,dist);
       if(fade<=0.){
@@ -257,7 +259,7 @@ function grassBatch(capacity, layer, game, bladeCount) {
       #ifdef GAME
         if(dot(p-cameraPosition,p-cameraPosition)<64.) color*=1.-shade(p)*(.52-.4*skyState.z)*smoothstep(0.,.13,abs(sun.y));
       #endif
-      gl_FragColor=vec4(color+haze,coverage);
+      gl_FragColor=vec4(color+haze,plantCoverage(coverage));
     }`,
     { defines: { ...(game ? { GAME: 1 } : {}), ...(close ? { BLADES: 1 } : {}), ...(short ? { SHORT_GRASS: 1 } : {}) },
       alphaToCoverage: !close, side: close ? T.DoubleSide : T.FrontSide },
@@ -296,15 +298,16 @@ export function groundCover(game, canopyAt) {
   uniforms.meadowMap = { value: meadowAtlas() }
   uniforms.fieldGrain = { value: fieldGrain() }
   const compact = matchMedia('(pointer:coarse)').matches
-  const side = compact ? 22 : 27
+  const side = Math.min(compact ? 22 : 27, tier(12, 19, 22, 27))
   const density = side * side
+  const range = grassRange()
   const cache = new Map()
   const offsets = []
   let capacity = 0
   for (let i = -12; i <= 12; i++) {
     for (let j = -12; j <= 12; j++) {
       const distance = Math.hypot(Math.max(0, Math.abs(i) - 1), Math.max(0, Math.abs(j) - 1)) * 8
-      if (distance >= 96) continue
+      if (distance >= tier(40, 64, 88, 96)) continue
       const fraction = distance < 24 ? 1 : distance < 40 ? .2 : .04
       const count = Math.ceil(density * fraction)
       offsets.push({ i, j, distance, count })
@@ -315,7 +318,7 @@ export function groundCover(game, canopyAt) {
   const preview = game && new URLSearchParams(location.search).get('webgpu') === '1' ? gpuMeadow(capacity) : null
   const tufts = grassBatch(capacity, 'tufts', game)
   const low = grassBatch(25 * density, 'short', game)
-  const detail = grassBatch(9 * density, 'blades', game, compact ? 9 : 23)
+  const detail = grassBatch(9 * density, 'blades', game, Math.min(compact ? 9 : 23, tier(4, 9, 13, 23)))
   const bounds = new T.Sphere()
   const cellKey = (x, z, count) => (x * 512 + z) * (density + 1) + count
   const active = new Set(offsets.map(({ i, j, count }) => cellKey(i, j, count)))
@@ -364,7 +367,7 @@ export function groundCover(game, canopyAt) {
         bounds.center.fromArray(data, i)
         const d2 = bounds.center.distanceToSquared(camera.position)
         const seed = data[i + 4]
-        const far = seed < .04 ? 72 + seed * 600 : seed < .2 ? 32 + seed * 40 : 17 + seed * 7
+        const far = seed < .04 ? range.start + seed * range.spread : seed < .2 ? 32 + seed * 40 : 17 + seed * 7
         if (d2 > (far + .01) ** 2 || d2 < .649 ** 2) continue
         const h = data[i + 3]
         bounds.center.y += h * .5

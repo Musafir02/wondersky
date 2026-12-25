@@ -763,14 +763,14 @@ dialog .primary:hover {
   font-variant-numeric: tabular-nums;
 }
 #conditions input,
-#conditions select {
+#conditions select, #graphics {
   display: block;
   width: 100%;
   height: 38px;
   margin: 6px 0 0;
   accent-color: var(--gold);
 }
-#conditions select {
+#conditions select, #graphics {
   border: 1px solid #ffffff38;
   background: #213959;
   color: inherit;
@@ -857,3 +857,6 @@ dialog .primary:hover {
   #atlas #sights button { padding: 4px 1px; font-size: 10px; }
   #locations { gap: 4px; }
 }
+
+#graphicsOptions { margin-top: 12px; font-size: 14px; font-weight: 600 }
+#graphicsOptions output { display: block; margin-top: 6px; color: var(--gold); font-size: 12px }

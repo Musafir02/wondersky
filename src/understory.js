@@ -214,7 +214,7 @@ function plantLayer(game) {
       vec4 tex=texture2D(plantMap,st,-.54);
       if(tex.a<cutoff*.55) discard;
       float alpha=smoothstep(cutoff*.55,cutoff+.23,tex.a);
-      gl_FragColor=vec4(light*tex.rgb/tex.a*vec3(1.,1.05,1.16)+haze,alpha);
+      gl_FragColor=vec4(light*tex.rgb/tex.a*vec3(1.,1.05,1.16)+haze,plantCoverage(alpha));
     }`,
     { defines: game ? { GAME: 1 } : {}, alphaToCoverage: true, side: T.DoubleSide },
   )

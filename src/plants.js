@@ -34,7 +34,7 @@ function foliageMaterial(game) {
       float gust=sin(clockTime*1.65-dot(base,vec2(.46,.23)))+.46*sin(clockTime*2.3+seed*6.28);
       float sway=gust*uv.y*uv.y*h*.005;
       cutoff=mix(.40,.16,smoothstep(12.,210.,dist));
-      float distant=max(mirrorPass,smoothstep(35.+seed*6.,53.+seed*5.,dist));
+      float distant=max(mirrorPass,smoothstep(35.+seed*6.,53.+seed*5.,dist/TREE_RANGE));
       width*=distant;
       cutoff+=.52*(1.-distant);
       st=vec2((clamp(uv.x,.006,.994)+mod(index,4.))*.25,(clamp(uv.y,.008,.992)+1.-floor(index/4.))*.5);
@@ -132,7 +132,7 @@ function woodMaterial(game) {
       float moss=smoothstep(.49,.72,texture2D(cragMap,p.xz*.75+p.y*.23).r)*(1.-smoothstep(.3,1.8,st.y));
       vec3 light=daylight(normal,direct)+vec3(.13,.12,.10)*skyState.x*(1.-direct);
       vec3 c=bark*light*mix(vec3(1.06,.96,.87),vec3(.54,.83,.38),moss);
-      gl_FragColor=vec4(air(c,p),visibility);
+      gl_FragColor=vec4(air(c,p),plantCoverage(visibility));
     }`,
     { defines: game ? { GAME: 1 } : {}, alphaToCoverage: true },
   )
@@ -334,9 +334,8 @@ export function plants(game = false, solids, cull) {
   }
 }
 
-export function rocks(colliders, contacts, cull) {
-  const random = mulberry32(900)
-  const geom = new T.DodecahedronGeometry(1, 1)
+function rockShape(detail) {
+  const geom = new T.DodecahedronGeometry(1, detail)
   const pos = geom.attributes.position
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i),
@@ -346,6 +345,13 @@ export function rocks(colliders, contacts, cull) {
     pos.setXYZ(i, x * d, Math.min(0.74 + 0.11 * Math.sin(x * 6 + z * 2), y * d) + x * 0.21, z * d)
   }
   geom.computeVertexNormals()
+  return geom
+}
+
+export function rocks(colliders, contacts, cull) {
+  const random = mulberry32(900)
+  const geom = rockShape(1)
+  const coarse = rockShape(0)
   const mat = shader(
     `
     varying vec3 p,n;
@@ -431,11 +437,12 @@ export function rocks(colliders, contacts, cull) {
     }
     bins.set('island', shore)
     for (const matrices of bins.values()) {
+      // Switch a whole spatial bin only once all its rocks are distant.
       const mesh = new T.InstancedMesh(geom, mat, matrices.length)
       matrices.forEach((m, i) => mesh.setMatrixAt(i, m))
       mesh.layers.enable(3)
       scene.add(mesh)
-      cull?.(mesh, { rocks: true })
+      cull?.(mesh, { rocks: true, coarse })
     }
     return
   }

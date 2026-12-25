@@ -83,7 +83,48 @@ To test the routes with the dev server running, run `node tools/routes.mjs`. Thi
 
 Run `node tools/motion.mjs` against the dev server for Mixamo, jumps, slides, sustained sprinting, a terrain mantle, a full day of weather and keyboard and touch paragliding. Run `node tools/character.mjs` for pose, lighting and water captures in `checks/character/`. Run `node tools/model-test.mjs` for a generated GLB joint test. After building the offline game, run `node tools/offline-test.mjs` for touch and save checks in Chromium with external requests disabled.
 
+## Graphics and performance
+
+Open Pause → Graphics to check internal resolution, rendering mode, average frame time, draw calls and triangles across all passes. Choose a preset and use **Apply and restart game** to reload. Surveyed flags are saved locally. Restarting resets the player position. The selection is stored locally. A `quality` query parameter takes precedence over the saved setting.
+
+| Preset | Render scale | Water and shadows |
+| --- | --- | --- |
+| Auto | 60–100% | Starts with Low detail on detected software renderers or touch devices, otherwise Medium. Adjusts resolution based on recent frame times. |
+| High | Original | Full reflections, detailed foliage and animated character shadow |
+| Medium | 90% | Smaller reflections, reduced shadow maps and animated character shadow |
+| Low | 75% | Sky tint on water, soft contact shadow and reduced vegetation |
+| Potato | 55% | Same effects as Low, with lower geometry and shadow budgets |
+
+Scales apply to the device pixel ratio capped at 2 and a pixel budget of 2.6 million on desktop or 1.2 million on touch. High retains the original minimum ratio of 1. High requests MSAA. Other presets use alpha cutouts on foliage. The HUD always uses the display resolution.
+
 ## Rendering checks
+
+Measure browser frame cadence on the riverbank with a stationary camera and while turning. Run the builds separately on the same machine. Each view warms up for five frames and advances simulation by a fixed 1/60 s per rendered frame. For a longer run increase the last argument equally for all versions. Captures happen outside the timed intervals. The report checks the device, viewport, frame count and camera matrices before comparing. Software-rendered results are specific to the host.
+
+```sh
+node tools/frame-bench.mjs http://localhost:3036/ checks/before 640 8
+node tools/frame-bench.mjs 'http://localhost:3000/?quality=high' checks/high 640 8
+node tools/frame-bench.mjs 'http://localhost:3000/?quality=low' checks/low 640 8
+node tools/frame-bench.mjs 'http://localhost:3000/?quality=medium' checks/medium 640 8
+node tools/compare-frames.mjs checks/before checks/high checks/low checks/medium
+```
+
+Open `checks/medium/comparison.html` to compare screenshots at the same display size. For the separate synchronized vegetation test below, the default preset is High to match the original resolution.
+
+### River Valley benchmark
+
+One run using Chromium with SwiftShader, a 640 × 360 viewport and eight timed frame intervals per view gave the following results. The baseline is commit `42b3786`. Each run used identical camera matrices and the same asset files. Frame times varied considerably on the shared CPU. Treat the FPS values as observations from this short run. Triangle counts include all shadow and reflection passes.
+
+| Version | Render size | Still FPS | Turning FPS | Still triangles/frame | Turning triangles/frame |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Original | 640 × 360 | 0.104 | 0.235 | 1,005,204 | 1,403,816 |
+| High | 640 × 360 | 0.309 | 0.155 | 936,912 | 1,276,153 |
+| Medium | 576 × 324 | 0.501 | 0.463 | 724,685 | 582,650 |
+| Low | 480 × 270 | 0.305 | 0.771 | 578,633 | 394,308 |
+
+High matched every RGB pixel of both baseline captures, though turning was slower. Medium kept the bridge reflection and animated shadow while making foliage edges slightly coarser. Low had the fewest triangles, dropped the detailed bridge reflection and used a contact shadow. For device-specific results check the pause panel and FPS meter on the target hardware.
+
+### Additional checks
 
 Run `node tools/stream-test.mjs` with the dev server on port 3000 to exercise camera rotation, fast travel and sprinting. It checks that both terrain and grass use worker results. The worker preloads neighbouring cells in every direction. A cache miss builds the same seeded geometry immediately, which can still cause a hitch on a long teleport.
 
@@ -100,7 +141,7 @@ Open `checks/current/comparison.html` for the paired images and timings. The com
 
 ## Inside the game
 
-The default rig, 18 Mixamo animations and three custom paraglider clips are bundled in `public/maps/Mixamo.glb`. The two wall climbs come from `tools/animations/`. Put the remaining FBX files in `../assts/` and run `node tools/mixamo.mjs` to rebuild. The two Start Walking exports share one clip. The seated gliding loop and its two steering variants are generated by `tools/paraglide.mjs`. The build skips Flying and Run To Dive. The game controls travel, blends between actions and synchronizes the stride with speed. The original joint rotations stay in the GLB. The player darkens in rain and water. The game uses the animated mesh to cast shadows and draw reflections. The legs bend to absorb landings. Footfalls follow the stride, with separate slide and landing sounds. Nearby trunks and large boulders have collision volumes. A glancing contact preserves motion along the surface. Terrain tiles preserve their shared edges while changing resolution. Distant vegetation uses camera-facing cards. Reflections update less frequently when the camera is still. The renderer chooses a pixel ratio on resize and holds it across frame-rate changes. The main camera can reject fully hidden groups behind terrain ridges. Reflections and shadows use their own frusta. Regional shadow maps are allocated on demand and reused while the sun stays within the existing update threshold.
+The default rig, 18 Mixamo animations and three custom paraglider clips are bundled in `public/maps/Mixamo.glb`. The two wall climbs come from `tools/animations/`. Put the remaining FBX files in `../assts/` and run `node tools/mixamo.mjs` to rebuild. The two Start Walking exports share one clip. The seated gliding loop and its two steering variants are generated by `tools/paraglide.mjs`. The build skips Flying and Run To Dive. The game controls travel, blends between actions and synchronizes the stride with speed. The original joint rotations stay in the GLB. The player darkens in rain and water. The game uses the animated mesh to cast shadows and draw reflections. The legs bend to absorb landings. Footfalls follow the stride, with separate slide and landing sounds. Nearby trunks and large boulders have collision volumes. A glancing contact preserves motion along the surface. Terrain tiles preserve their shared edges while changing resolution. Distant vegetation uses camera-facing cards. Reflections update less frequently when the camera is still. Auto adjusts the renderer pixel ratio over time. Fixed presets recalculate it on resize. The main camera can reject fully hidden groups behind terrain ridges. Reflections and shadows use their own frusta. Regional shadow maps are allocated on demand and reused while the sun stays within the existing update threshold.
 
 [Epic’s movement guide](https://dev.epicgames.com/documentation/en-us/fortnite-creative/player-movements-in-fortnite-creative) informed the movement choices. The speeds and animation curves are specific to this game.
 

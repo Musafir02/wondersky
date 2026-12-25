@@ -114,6 +114,20 @@
             </select>
           </label>
         </div>
+        <div id="graphicsOptions">
+          <label>Graphics
+            <select id="graphics">
+              <option value="auto">Auto</option>
+              <option value="potato">Potato</option>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+            </select>
+          </label>
+          <output id="graphicsStatus"></output>
+          <output id="renderStats"></output>
+          <button id="applyGraphics" hidden>Apply and restart game</button>
+        </div>
         <label class="fps-setting"><input type="checkbox" id="showFps" checked /> Show FPS (F)</label>
         <p id="help"></p>
         <button id="resume" class="primary">Continue exploring</button>

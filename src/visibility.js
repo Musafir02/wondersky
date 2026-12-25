@@ -1,4 +1,23 @@
 import * as T from 'three'
+import { tier } from '../game/quality.js'
+
+// Project a conservative bounding sphere using the nearest point on the box.
+// This only drops tiny details. Orthographic shadow passes retain their casters.
+export function pixelCutoff(camera, height) {
+  if (!camera.isPerspectiveCamera || !height) return 0
+  const mirror = camera.userData.reflectionFloor !== undefined
+  const pixels = mirror ? tier(0, 0, 3, 0) : tier(4, 2, 1, 0)
+  return (pixels / (height * camera.projectionMatrix.elements[5] * .5)) ** 2
+}
+
+const extent = new T.Vector3()
+const nearest = new T.Vector3()
+export function tooSmall(box, camera, cutoff) {
+  if (!cutoff) return false
+  const distance2 = box.clampPoint(camera.position, nearest).distanceToSquared(camera.position)
+  return box.getSize(extent).lengthSq() < cutoff * distance2
+}
+
 
 // Plant vertices are displaced in the shader. Bound the roots once per cell,
 // including the maximum reach of wind, ground slope and player contact.
@@ -26,11 +45,60 @@ export function cameraView() {
   }
 }
 
+export function selectBlocks(geometry, frustum, floor, hidden, camera, cutoff) {
+  const { strips, source } = geometry.userData
+  const index = geometry.index
+  let count = 0, first = source.length, end = 0
+  for (const block of strips) {
+    if (block.box.max.y < floor || !frustum.intersectsBox(block.box) ||
+        hidden?.(block.box) || tooSmall(block.box, camera, cutoff)) {
+      block.offset = -1
+      continue
+    }
+    const size = block.end - block.start
+    if (block.offset !== count) {
+      block.offset = count
+      first = Math.min(first, count)
+      index.array.set(source.subarray(block.start, block.end), count)
+      end = count + size
+    }
+    count += size
+  }
+  geometry.setDrawRange(0, count)
+  if (end) {
+    index.clearUpdateRanges()
+    index.addUpdateRange(first, end - first)
+    index.needsUpdate = true
+  }
+}
+
+// Builders emit adjacent faces in construction order. Keep one draw per mesh
+// and compact the visible index ranges instead of splitting it into many draws.
+// Only call for static buildings with world-space vertices.
+export function buildingBlocks(geometry) {
+  const source = geometry.index.array
+  const positions = geometry.attributes.position
+  const point = new T.Vector3()
+  const strips = []
+  for (let start = 0; start < source.length; start += 96) {
+    const end = Math.min(start + 96, source.length)
+    const box = new T.Box3()
+    for (let i = start; i < end; i++) {
+      box.expandByPoint(point.fromBufferAttribute(positions, source[i]))
+    }
+    strips.push({ start, end, box: box.expandByScalar(.01) })
+  }
+  geometry.computeBoundingBox()
+  geometry.userData = { source, strips }
+  geometry.setIndex(new T.BufferAttribute(new source.constructor(source.length), 1).setUsage(T.DynamicDrawUsage))
+}
+
 // Three updates the camera matrices before this callback and uploads the instance
 // attributes afterwards. Rebuild from the full set for each camera, never from
 // the previous pass (a reflection can see objects behind the main camera).
 export function instanceCulling(scene, occlusion) {
   const batches = []
+  const buildings = []
   const projection = new T.Matrix4()
   const view = new T.Frustum()
   const previous = scene.onBeforeRender
@@ -38,11 +106,29 @@ export function instanceCulling(scene, occlusion) {
     previous.call(this, renderer, world, camera, target)
     view.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
     const hidden = occlusion?.(camera)
+    const cutoff = pixelCutoff(camera, target?.height ?? renderer?.domElement.height)
+    for (const entry of buildings) {
+      const { mesh, matrix } = entry
+      if (!camera.layers.test(mesh.layers)) continue
+      if (entry.camera === camera && entry.hidden === hidden && entry.cutoff === cutoff &&
+          matrix.equals(projection)) continue
+      entry.camera = camera
+      entry.cutoff = cutoff
+      entry.hidden = hidden
+      matrix.copy(projection)
+      const geometry = mesh.geometry
+      const floor = camera.userData.reflectionFloor ?? -Infinity
+      if (geometry.boundingBox.max.y < floor || !view.intersectsBox(geometry.boundingBox)) {
+        geometry.setDrawRange(0, 0)
+      } else {
+        selectBlocks(geometry, view, floor, hidden, camera, cutoff)
+      }
+    }
     for (const batch of batches) {
-      if (camera.layers.test(batch.mesh.layers)) batch.select(view, projection, camera, hidden)
+      if (camera.layers.test(batch.mesh.layers)) batch.select(view, projection, camera, hidden, cutoff)
     }
   }
-  return function register(mesh, { padding = 0, rocks = false, branches = false } = {}) {
+  function register(mesh, { padding = 0, rocks = false, branches = false, coarse } = {}) {
     const geometry = mesh.geometry
     const pine = !mesh.isInstancedMesh
     const attributes = pine ? [geometry.getAttribute('root')] : [mesh.instanceMatrix, mesh.instanceColor].filter(Boolean)
@@ -53,6 +139,10 @@ export function instanceCulling(scene, occlusion) {
     })
     const bounds = new Float32Array(capacity * 6)
     const visible = new Int32Array(capacity)
+    // Keep original instance order (including alpha-tested leaves) while
+    // rejecting entire spatial cells before doing the per-instance tests.
+    const cells = new Map()
+    const membership = []
     const group = new T.Box3()
     const box = new T.Box3()
     const sphere = new T.Sphere()
@@ -69,6 +159,8 @@ export function instanceCulling(scene, occlusion) {
         source.set(attribute.array.subarray(0, count * attribute.itemSize))
       }
       visible.fill(-1, 0, count)
+      cells.clear()
+      membership.length = 0
       group.makeEmpty()
       const data = buffers[0].source
       for (let i = 0; i < count; i++) {
@@ -89,24 +181,45 @@ export function instanceCulling(scene, occlusion) {
         box.min.toArray(bounds, i * 6)
         box.max.toArray(bounds, i * 6 + 3)
         group.union(box)
+        if (count >= 64) {
+          const x = Math.floor((box.min.x + box.max.x) / 64)
+          const z = Math.floor((box.min.z + box.max.z) / 64)
+          const key = x * 65536 + z
+          let cell = cells.get(key)
+          if (!cell) {
+            cell = { box: new T.Box3(), visible: false }
+            cells.set(key, cell)
+          }
+          cell.box.union(box)
+          membership.push(cell)
+        }
       }
     }
-    function select(frustum, projection, camera, hidden) {
+    function select(frustum, projection, camera, hidden, cutoff) {
+      if (coarse) {
+        const distance = tier(32, 54, 95, Infinity)
+        mesh.geometry = group.distanceToPoint(camera.position) > distance ? coarse : geometry
+      }
       let selection = selections.get(camera)
       if (!selection) {
         selection = { view: new T.Matrix4(), ids: new Int32Array(capacity) }
         selections.set(camera, selection)
       }
-      if (selection.revision !== revision || selection.hidden !== hidden || !selection.view.equals(projection)) {
+      if (selection.cutoff !== cutoff || selection.revision !== revision || selection.hidden !== hidden || !selection.view.equals(projection)) {
+        selection.cutoff = cutoff
         selection.revision = revision
         selection.hidden = hidden
         selection.view.copy(projection)
         selection.length = 0
         if (count && frustum.intersectsBox(group) && !hidden?.(group)) {
+          for (const cell of cells.values()) {
+            cell.visible = frustum.intersectsBox(cell.box) && !hidden?.(cell.box)
+          }
           for (let i = 0; i < count; i++) {
+            if (membership.length && !membership[i].visible) continue
             box.min.fromArray(bounds, i * 6)
             box.max.fromArray(bounds, i * 6 + 3)
-            if (!frustum.intersectsBox(box) || (rocks && hidden?.(box))) continue
+            if (!frustum.intersectsBox(box) || tooSmall(box, camera, cutoff) || (rocks && hidden?.(box))) continue
             selection.ids[selection.length++] = i
           }
         }
@@ -138,4 +251,12 @@ export function instanceCulling(scene, occlusion) {
     capture()
     return capture
   }
+  register.buildings = () => {
+    scene.traverse(mesh => {
+      if (!mesh.userData.staticBuilding) return
+      buildingBlocks(mesh.geometry)
+      buildings.push({ mesh, matrix: new T.Matrix4() })
+    })
+  }
+  return register
 }

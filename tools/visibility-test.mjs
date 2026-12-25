@@ -138,3 +138,53 @@ assert.equal(refresh(6, true), true)
 assert.equal(refresh(7, false, true), true)
 assert.equal(renders, 6)
 console.log('Visibility, per-camera buffers, terrain blocks, reflections and ridge checks passed')
+
+// A spatial cell must not leak the main camera's selection into a mirror or
+// into a second capture of moved instances.
+camera.position.set(0, 0, 0)
+camera.rotation.set(0, 0, 0)
+const forest = new T.InstancedMesh(new T.BoxGeometry(), new T.MeshBasicMaterial(), 96)
+for (let i = 0; i < forest.count; i++) {
+  forest.setMatrixAt(i, new T.Matrix4().makeTranslation(i % 3 === 2 ? 100 : 0, 0, i % 3 === 1 ? 10 : -10))
+  forest.setColorAt(i, new T.Color(i, 0, 0))
+}
+scene.add(forest)
+const updateForest = register(forest)
+draw(camera)
+assert.equal(forest.count, 32)
+for (let i = 0; i < 32; i++) assert.equal(forest.instanceColor.getX(i), i * 3)
+draw(reflected)
+assert.equal(forest.count, 32)
+for (let i = 0; i < 32; i++) assert.equal(forest.instanceColor.getX(i), i * 3 + 1)
+forest.count = 1
+forest.setMatrixAt(0, new T.Matrix4().makeTranslation(0, 0, -4))
+updateForest()
+draw(camera)
+assert.equal(forest.count, 1)
+
+// Two static building ranges in opposite directions. Confirm that both
+// can be restored after a shadow pass, including index order.
+const facade = new T.BufferGeometry()
+facade.setAttribute('position', new T.Float32BufferAttribute([
+  -1,0,-6, 1,0,-6, 0,1,-6, -1,0,6, 1,0,6, 0,1,6,
+], 3))
+const front = Array.from({ length: 96 }, (_, i) => i % 3)
+const back = front.map(i => i + 3)
+facade.setIndex([...front, ...back])
+const house = new T.Mesh(facade)
+house.userData.staticBuilding = true
+house.layers.enable(4)
+scene.add(house)
+register.buildings()
+const faces = () => Array.from(facade.index.array.subarray(0, facade.drawRange.count))
+draw(camera)
+assert.deepEqual(faces(), front)
+draw(reflected)
+assert.deepEqual(faces(), back)
+draw(light)
+assert.deepEqual(faces(), [...front, ...back])
+draw(camera)
+assert.deepEqual(faces(), front)
+selectBlocks(facade, { intersectsBox: () => true }, -Infinity, box => box.max.z < 0)
+assert.deepEqual(faces(), back)
+console.log('Spatial cells and static building visibility passed')

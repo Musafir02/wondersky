@@ -1,3 +1,6 @@
+import { tier } from './quality.js'
+import { selectBlocks } from '../src/visibility.js'
+export { selectBlocks }
 import * as T from 'three'
 import { gorgeX, gorgeZ, lip, streamCenter } from './gorge-terrain.js'
 import { waterLevel } from './alpine.js'
@@ -119,32 +122,6 @@ export function geometryFor(x, z, { positions, normals, dampness, indices, strip
   geom.boundingBox.expandByScalar(.01)
   return geom
 }
-export function selectBlocks(geometry, frustum, floor) {
-  const { strips, source } = geometry.userData
-  const index = geometry.index
-  let count = 0, first = source.length, end = 0
-  for (const block of strips) {
-    if (block.box.max.y < floor || !frustum.intersectsBox(block.box)) {
-      block.offset = -1
-      continue
-    }
-    const size = block.end - block.start
-    if (block.offset !== count) {
-      block.offset = count
-      first = Math.min(first, count)
-      index.array.set(source.subarray(block.start, block.end), count)
-      end = count + size
-    }
-    count += size
-  }
-  geometry.setDrawRange(0, count)
-  if (end) {
-    index.clearUpdateRanges()
-    index.addUpdateRange(first, end - first)
-    index.needsUpdate = true
-  }
-}
-
 export function ridgeOcclusion(height) {
   const cuts = new Map()
   const eye = new T.Vector3()
@@ -211,13 +188,14 @@ export function ridgeOcclusion(height) {
 
 export function landscape(scene, mat, height) {
   const tiles = []
+  const mid = tier(66, 88, 112, 135), far = tier(170, 230, 300, 350)
   for (let z = -1024; z < 512; z += 128)
     for (let x = -1024; x < 1024; x += 128) {
       tiles.push({ x, z, step: 0 })
     }
   const before = scene.onBeforeRender
   const previous = new T.Matrix4()
-  let lastCamera, lastFloor
+  let lastCamera, lastFloor, lastHidden, occlusion
   const frustum = new T.Frustum()
   const projection = new T.Matrix4()
   scene.onBeforeRender = function (renderer, world, camera, target) {
@@ -225,21 +203,23 @@ export function landscape(scene, mat, height) {
     if (!camera.layers.isEnabled(0)) return
     frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
     const floor = camera.userData.reflectionFloor ?? -Infinity
-    if (camera === lastCamera && floor === lastFloor && previous.equals(projection)) return
+    const hidden = camera === occlusion?.camera ? occlusion.hidden : null
+    if (hidden === lastHidden && camera === lastCamera && floor === lastFloor && previous.equals(projection)) return
     previous.copy(projection)
     lastCamera = camera
     lastFloor = floor
+    lastHidden = hidden
     for (const { mesh } of tiles) {
       if (!mesh) continue
       const geometry = mesh.geometry
       const box = geometry.boundingBox
-      if (box.max.y < floor || !frustum.intersectsSphere(geometry.boundingSphere) || !frustum.intersectsBox(box)) {
+      if (box.max.y < floor || !frustum.intersectsSphere(geometry.boundingSphere) || !frustum.intersectsBox(box) || hidden?.(box)) {
         geometry.setDrawRange(0, 0)
         continue
       }
       const { strips, source } = geometry.userData
       if (source) {
-        selectBlocks(geometry, frustum, floor)
+        selectBlocks(geometry, frustum, floor, hidden)
         continue
       }
       let first = 0, last = strips.length - 1
@@ -250,7 +230,8 @@ export function landscape(scene, mat, height) {
     }
   }
   let lastX, lastZ
-  return function update(pos, chunks) {
+  return function update(pos, chunks, view) {
+    occlusion = view
     const u = Math.floor(pos.x / 8), v = Math.floor(pos.z / 8)
     const jobs = chunks && (u !== lastX || v !== lastZ) ? [] : null
     lastX = u
@@ -260,7 +241,7 @@ export function landscape(scene, mat, height) {
       const distance = Math.max(0, Math.abs(pos.x - x - 64) - 64, Math.abs(pos.z - z - 64) - 64)
       const cave = gorgeX >= x && gorgeX < x + 128 && gorgeZ >= z && gorgeZ < z + 128
       const ruins = x >= -384 && x <= -256 && (z === -128 || z === 0)
-      const spacing = d => cave || d < 24 || (ruins && d < 160) ? 1 : d < 135 || ruins ? 2 : d < 350 ? 4 : 8
+      const spacing = d => cave || d < 24 || (ruins && d < 160) ? 1 : d < mid || ruins ? 2 : d < far ? 4 : 8
       const step = spacing(distance)
       if (jobs) {
         for (const next of [spacing(distance - 18), spacing(distance + 18)]) {

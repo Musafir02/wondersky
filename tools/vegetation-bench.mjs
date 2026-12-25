@@ -35,8 +35,11 @@ async function setup(url, dir) {
       else return raf(fn)
     }
   })
-  await page.goto(url, { timeout: 90000 })
-  await page.waitForSelector('#hud:not([hidden])', { timeout: 90000 })
+  // Matched resolution for comparisons against older builds.
+  const target = new URL(url)
+  if (!target.searchParams.has('quality')) target.searchParams.set('quality', 'high')
+  await page.goto(target.href, { timeout: 180000 })
+  await page.waitForSelector('#hud:not([hidden])', { timeout: 180000 })
   await page.evaluate(() => {
     const { renderer, camera } = bench
     const gl = renderer.getContext()
@@ -65,6 +68,7 @@ async function setup(url, dir) {
         view.layers.isEnabled(4) ? 'trees' : view.layers.isEnabled(3) ? 'region' : 'player'
       const query = timer && bench.measure && gl.createQuery()
       if (query) gl.beginQuery(timer.TIME_ELAPSED_EXT, query)
+      renderer.info.reset()
       render(scene, view)
       if (query) {
         gl.endQuery(timer.TIME_ELAPSED_EXT)
@@ -88,7 +92,10 @@ try {
     ['coast', 5], ['ice', 4], ['portrait', 0],
     ['gorge', 6], ['blackpine', 10, [142, 71, .8]], ['shore', 0, [-9, 88, 1.54]],
   ]
-  for (const [i, [name, index, entry]] of cases.entries()) {
+  const requested = process.env.VIEWS?.split(',')
+  const selected = cases.filter(([name]) => !requested || requested.includes(name))
+  assert.ok(selected.length, 'No matching benchmark views')
+  for (const [i, [name, index, entry]] of selected.entries()) {
     const order = i % 2 ? builds.slice().reverse() : builds
     for (const build of order) await measure(build, name, index, entry)
   }
@@ -104,7 +111,7 @@ try {
     if (page.viewportSize().width !== width) await page.setViewportSize({ width, height })
     await page.waitForFunction(([w, h]) => {
       const canvas = bench.renderer.domElement
-      return canvas.width === w && canvas.height === h && bench.camera.aspect === w / h
+      return canvas.clientWidth === w && canvas.clientHeight === h && bench.camera.aspect === w / h
     }, [width, height])
     const { png, ...row } = await page.evaluate(async ({ name, index, entry, frames }) => {
       const { game, renderer } = bench
@@ -127,7 +134,7 @@ try {
         }
       }
       return {
-        name, frames, totals, camera: [...bench.camera.matrixWorld.elements, ...bench.camera.projectionMatrix.elements], main: bench.main, total: bench.triangles, calls: bench.calls,
+        name, frames, totals, resolution: [gl.drawingBufferWidth, gl.drawingBufferHeight], camera: [...bench.camera.matrixWorld.elements, ...bench.camera.projectionMatrix.elements], main: bench.main, total: bench.triangles, calls: bench.calls,
         png: renderer.domElement.toDataURL().split(',')[1],
         ms: samples, gpuMs: await bench.collect(), device: bench.device,
       }

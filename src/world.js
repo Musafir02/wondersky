@@ -1,3 +1,4 @@
+import { quality, treeRange, multisampled } from '../game/quality.js'
 import { cloudBanks } from './clouds.js'
 import * as T from 'three'
 import { gradePaths, north } from '../game/east-paths.js'
@@ -80,6 +81,9 @@ export function height(x, z) {
 export const regionalLight = `
 // Hardware depth comparisons interpolate four neighbouring texels per tap.
 float filteredLight(highp sampler2DShadow depths, vec3 q, float radius){
+  #ifdef FAST_SHADOWS
+    return texture(depths,q);
+  #endif
   vec2 d=vec2(radius)/vec2(textureSize(depths,0));
   return .25*(texture(depths,vec3(q.xy+d,q.z))+texture(depths,vec3(q.xy-d,q.z))
              +texture(depths,vec3(q.xy+vec2(d.x,-d.y),q.z))
@@ -166,9 +170,16 @@ vec3 daylight(vec3 n,float s){
 `
 const playerShadow = `
     #if defined(PLAYER) || defined(HIKER) || defined(GAME)
+      #ifdef FAST_SHADOWS
+        uniform vec3 hikerFocus;
+      #endif
       uniform mat4 hikerLight;
       uniform highp sampler2DShadow hikerDepth;
       float shade(vec3 point){
+        #ifdef FAST_SHADOWS
+          vec3 delta=point-hikerFocus+vec3(0.,1.05,0.);
+          return .64*(1.-smoothstep(.05,.57,dot(delta.xz,delta.xz)))*(1.-smoothstep(.2,.8,abs(delta.y)));
+        #endif
         vec3 q=(hikerLight*vec4(point,1.)).xyz*.5+.5;
         if(any(greaterThan(abs(q-.5),vec3(.49)))) return 0.;
         q.z-=.001;
@@ -176,12 +187,30 @@ const playerShadow = `
       }
     #endif
 `
+// Without MSAA, fractional coverage would write a fully opaque fragment
+// with a fractional alpha channel, leaving bright fringes in the canvas.
+const coverage = `
+float plantCoverage(float amount) {
+  #ifdef CUTOUT
+    if (amount < .48) discard;
+    return 1.;
+  #else
+    return amount;
+  #endif
+}
+`
 export function shader(vs, fs, extra = {}) {
   return new T.ShaderMaterial({
     uniforms,
     vertexShader: common + vs,
-    fragmentShader: common + playerShadow + fs,
+    fragmentShader: common + playerShadow + coverage + fs,
     ...extra,
+    defines: {
+      TREE_RANGE: treeRange().toFixed(2),
+      ...(quality < 2 ? { FAST_SHADOWS: 1 } : {}),
+      ...(extra.alphaToCoverage && !multisampled ? { CUTOUT: 1 } : {}),
+      ...extra.defines,
+    },
   })
 }
 // Use the broad mineral bands across cliffs, loose boulders and the gorge.
