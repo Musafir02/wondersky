@@ -1,4 +1,3 @@
-import { grassRange } from '../game/quality.js'
 import { Matrix4 } from 'three'
 
 const sceneData = `
@@ -15,7 +14,7 @@ struct Plant {
 @group(0) @binding(1) var<storage, read> plants: array<Plant>;
 `
 
-const select = range => sceneData + `
+const select = sceneData + `
 struct Draw {
   vertices: u32,
   count: atomic<u32>,
@@ -30,10 +29,10 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
   let plant = plants[id.x];
   let seed = plant.traits.x;
   let d = distance(frame.eye.xyz, plant.root.xyz);
-  var reach = 17.0 + seed * 7.0;
-  if (seed < 0.2) { reach = 32.0 + seed * 40.0; }
-  if (seed < 0.04) { reach = ${range.start}.0 + seed * ${range.spread}.0; }
-  if (d > reach + 0.01 || d < 0.649) { return; }
+  var reach = 15.0 + seed * 6.0;
+  if (seed < 0.2) { reach = 25.0 + seed * 50.0; }
+  if (seed < 0.04) { reach = 51.0 + seed * 350.0; }
+  if (d >= reach || d <= 0.65) { return; }
   let center = vec4f(plant.root.xyz + vec3f(0.0, plant.root.w * 0.5, 0.0), 1.0);
   let radius = select(1.65, 0.86, d < 12.0) + plant.root.w * 2.0;
   for (var i = 0u; i < 6u; i++) {
@@ -78,7 +77,7 @@ async function create(canvas, capacity, label) {
   const result = buffer(4, U.MAP_READ | U.COPY_DST)
   device.queue.writeBuffer(args, 0, new Uint32Array([3, 0, 0, 0]))
   const compute = await device.createComputePipelineAsync({
-    layout: 'auto', compute: { module: device.createShaderModule({ code: select(grassRange()) }), entryPoint: 'cull' },
+    layout: 'auto', compute: { module: device.createShaderModule({ code: select }), entryPoint: 'cull' },
   })
   const module = device.createShaderModule({ code: draw })
   const pipeline = await device.createRenderPipelineAsync({

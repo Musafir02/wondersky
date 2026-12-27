@@ -126,7 +126,9 @@ High matched every RGB pixel of both baseline captures, though turning was slowe
 
 ### Additional checks
 
-Run `node tools/stream-test.mjs` with the dev server on port 3000 to exercise camera rotation, fast travel and sprinting. It checks that both terrain and grass use worker results. The worker preloads neighbouring cells in every direction. A cache miss builds the same seeded geometry immediately, which can still cause a hitch on a long teleport.
+Run `node tools/stream-test.mjs` with the dev server on port 3000 to exercise camera rotation, fast travel and sprinting. It checks that terrain and grass use worker results, that queued cells intersect the camera view and that each grass root appears in only one draw batch. The worker preloads neighbouring cells within the camera view. A cache miss builds the same seeded geometry immediately, which can still cause a hitch on a long teleport.
+
+Grass uses the same root layout across distance bands within a preset. Each visible root closer than 5 m uses 8–12 curved blades depending on the preset and device. They flatten into a single textured card by 5 m. Card density starts decreasing at 15 m. The last 4% of candidate roots fade between 35 and 65 m, leaving the terrain shader to supply meadow colour beyond 65 m.
 
 Open `/?webgpu=1` to preview GPU grass selection or run `node tools/stream-test.mjs --webgpu` on a WebGPU-capable Chromium installation. The preview uses streamed grass roots, compute culling and an indirect draw. It shows simplified blades in a separate canvas. Terrain occlusion, lighting, shadows and the game still use WebGL 2.
 

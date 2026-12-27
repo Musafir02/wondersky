@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import * as T from 'three'
-import { graphics, quality, multisampled, grassRange } from '../game/quality.js'
+import { graphics, quality, multisampled, grassRange, grassReach, grassBlades } from '../game/quality.js'
 import { reflectionCache } from '../game/pass-cache.js'
 import { pixelCutoff, tooSmall } from '../src/visibility.js'
 
@@ -67,8 +67,21 @@ assert.equal(multisampled, true)
 for (let i = 1; i <= 10; i++) high.sample(i * 500)
 assert.equal(canvas.width, 1920)
 assert.equal(pixelCutoff(camera, canvas.height), 0)
-assert.equal(grassRange().start + grassRange().spread * .04, 96)
+assert.equal(grassBlades(), 12)
+assert.deepEqual(grassRange, { near: 5, full: 15, reduced: 35, far: 65 })
+// Same stratified seeds used by scatter(), with no abrupt whole-cell loss.
+const seeds = Array.from({ length: 1000 }, (_, i) => (i + .5) / 1000)
+const live = d => seeds.filter(seed => grassReach(seed) > d).length
+assert.equal(live(15), 1000)
+assert.equal(live(22), 200)
+assert.equal(live(35), 40)
+assert.equal(live(65), 0)
+assert.ok(live(55) < live(35) && live(55) > 0)
+configure('medium')
+assert.equal(grassBlades(), 10)
+configure('low')
+assert.equal(grassBlades(), 9)
 configure('potato')
 assert.equal(quality, 0)
-assert.equal(grassRange().start + grassRange().spread * .04, 40)
+assert.equal(grassBlades(), 8)
 console.log('Graphics presets, adaptive scaling, profiler, projected culling and reflection limits passed')

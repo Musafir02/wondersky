@@ -1,4 +1,4 @@
-import { tier, grassRange } from '../game/quality.js'
+import { tier, grassRange, grassReach, grassBlades } from '../game/quality.js'
 import { gpuMeadow } from './gpu-meadow.js'
 import { cellBounds, plantCell } from './visibility.js'
 import * as T from 'three'
@@ -51,6 +51,25 @@ function meadowAtlas() {
       ctx.fill()
     }
     ctx.globalAlpha = 1
+    // Bake the short undergrowth into the foot of the tuft once. This
+    // fills gaps between long stems without a second transparent draw.
+    if (!reed) {
+      ctx.globalAlpha = .72
+      ctx.drawImage(canvas, kind * 256, 0, 256, 256, 0, 105, 256, 151)
+      ctx.globalAlpha = 1
+      // Keep a few long sunlit tips in the card after the mesh flattens.
+      const tips = mulberry32(391 + kind)
+      for (let i = 0; i < 16; i++) {
+        const x = 30 + tips() * 196, lean = (tips() - .5) * 78
+        const top = 6 + tips() * 92
+        ctx.fillStyle = shades[i % shades.length]
+        ctx.beginPath()
+        ctx.moveTo(x - 3, 256)
+        ctx.quadraticCurveTo(x - 2, 130, x + lean, top)
+        ctx.quadraticCurveTo(x + 3, 126, x + 3, 256)
+        ctx.fill()
+      }
+    }
     if (reed) {
       for (let i = 0; i < 4; i++) {
         const x = 62 + random() * 136
@@ -93,41 +112,37 @@ function meadowAtlas() {
   return texture
 }
 
+// Divide the tuft into independently curved blades. At the 5 m boundary
+// they flatten back into one continuous card with exactly the same UVs.
 function blades(count) {
-  const vertices = [], indices = [], tones = []
+  const vertices = [], indices = [], uv = [], bends = []
   const random = mulberry32(362)
   for (let i = 0; i < count; i++) {
-    const angle = i * 2.4 + random() * .6
-    const x = Math.sin(angle), z = Math.cos(angle)
-    const h = .68 + .52 * random()
-    const root = .08 + .49 * random()
-    const lean = .11 + random() * .46
-    const thickness = .016 + random() * .018
-    const tone = .82 + random() * .37
+    const lean = random() - .5, depth = random() - .5
+    const height = .89 + .31 * random()
     const start = vertices.length / 3
-    for (const t of [0, .4, .75]) {
-      const radius = root + lean * t * t
-      const width = thickness * (1 - t * .7)
-      const y = h * t
-      vertices.push(x * radius - z * width, y, z * radius + x * width)
-      vertices.push(x * radius + z * width, y, z * radius - x * width)
-      tones.push(tone * .86, tone * 1.08)
+    for (const t of [0, .56, 1]) {
+      for (const edge of [0, 1]) {
+        const u = (i + edge) / count
+        vertices.push(u - .5, t - .5, 0)
+        uv.push(u, t)
+        bends.push(lean, depth, height, edge)
+      }
     }
-    vertices.push(x * (root + lean), h, z * (root + lean))
-    tones.push(tone)
-    for (const index of [0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5, 4, 5, 6]) indices.push(start + index)
+    for (let j = start; j < start + 4; j += 2) {
+      indices.push(j, j + 1, j + 2, j + 2, j + 1, j + 3)
+    }
   }
   const geometry = new T.BufferGeometry()
   geometry.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
-  geometry.setAttribute('tone', new T.Float32BufferAttribute(tones, 1))
+  geometry.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+  geometry.setAttribute('bend', new T.Float32BufferAttribute(bends, 4))
   geometry.setIndex(indices)
   return geometry
 }
 
-function grassBatch(capacity, layer, game, bladeCount) {
-  const range = grassRange()
-  const close = layer === 'blades'
-  const short = layer === 'short'
+function grassBatch(capacity, game, bladeCount = 0) {
+  const close = bladeCount > 0
   const buffer = new T.InstancedInterleavedBuffer(new Float32Array(capacity * 8), 8)
   buffer.setUsage(T.DynamicDrawUsage)
   const geometry = new T.InstancedBufferGeometry().copy(close ? blades(bladeCount) : new T.PlaneGeometry(1, 1))
@@ -138,7 +153,8 @@ function grassBatch(capacity, layer, game, bladeCount) {
     `
     attribute vec4 root,traits;
     #ifdef BLADES
-      attribute float tone;
+      attribute vec4 bend;
+      varying vec3 blade;
     #endif
     ${meadowColor}
     ${brushShader}
@@ -151,16 +167,8 @@ function grassBatch(capacity, layer, game, bladeCount) {
       float kind=floor(traits.y);
       float canopy=fract(traits.y);
       float dist=distance(cameraPosition,root.xyz);
-      #ifdef BLADES
-        float fade=1.-smoothstep(5.8,7.95,dist);
-      #elif defined(SHORT_GRASS)
-        float fade=(1.-smoothstep(8.+seed*3.,15.9,dist))*step(kind,2.);
-        kind=step(.41,fract(seed*23.));
-      #else
-        float fade=1.-smoothstep(10.+seed*5.,17.+seed*7.,dist);
-        if(seed<.2) fade=1.-smoothstep(14.+seed*30.,32.+seed*40.,dist);
-        if(seed<.04) fade=1.-smoothstep(${range.fade}.+seed*${range.fadeSpread}.,${range.start}.+seed*${range.spread}.,dist);
-      #endif
+      float reach=seed<.04?51.+seed*350.:seed<.2?25.+seed*50.:15.+seed*6.;
+      float fade=1.-smoothstep(seed<.04?35.:15.,reach,dist);
       fade*=smoothstep(.65,1.76,dist);
       if(fade<=0.){
         gl_Position=vec4(2.,2.,2.,1.);
@@ -169,41 +177,43 @@ function grassBatch(capacity, layer, game, bladeCount) {
       float phase=dot(base,vec2(.46,.23))-clockTime*1.65;
       float gust=.27+.39*sin(phase)+.31*sin(phase*.57+base.y*.36-clockTime*.61);
       float sway=(gust*(.32+.14*skyState.z)+.036*sin(seed*31.+phase*2.3)+.23*(seed-.5))*(1.-.7*canopy);
-      #ifdef BLADES
-        float t=position.y;
-        float angle=seed*6.283;
-        vec2 spread=mat2(cos(angle),sin(angle),-sin(angle),cos(angle))*position.xz;
-        vec2 offset=spread*min(.55,root.w);
-        sway+=.066*sin(phase*2.7+tone*15.);
-      #else
-        float t=uv.y;
-        vec2 side=normalize(vec2(cameraPosition.z-base.y,base.x-cameraPosition.x)+.00001);
-        float width=kind>2.5?.42:mix(.59,.83,fract(seed*17.))*smoothstep(.015,.19,root.w);
-        #ifdef SHORT_GRASS
-          vec2 offset=vec2(.18,.19)+side*position.x*width*1.08;
-          offset+=vec2(side.y,-side.x)*t*(.12+.12*fract(seed*27.));
-          fade*=.53+.28*fract(seed*39.);
-        #else
-          width*=1.+.68*smoothstep(12.,23.,dist)+1.37*smoothstep(23.,46.,dist);
-          vec2 offset=side*position.x*width;
-        #endif
-        float across=seed<.5?uv.x:1.-uv.x;
-        st=vec2((clamp(across,.012,.988)+kind)*.25,uv.y);
-        cutoff=mix(.21,.11,smoothstep(3.,17.,dist))+.13*(1.-fade);
-      #endif
+      float t=uv.y;
+      vec2 side=normalize(vec2(cameraPosition.z-base.y,base.x-cameraPosition.x)+.00001);
+      float width=kind>2.5?.42:mix(.8,1.12,fract(seed*17.))*smoothstep(.015,.19,root.w);
+      width*=1.+.22*(1.-smoothstep(.15,.6,root.w))+.49*smoothstep(14.,23.,dist)+1.2*smoothstep(23.,46.,dist);
+      vec2 offset=side*position.x*width;
+      float across=seed<.5?uv.x:1.-uv.x;
+      st=vec2((clamp(across,.012,.988)+kind)*.25,uv.y);
+      cutoff=mix(.21,.11,smoothstep(3.,17.,dist))+.13*(1.-fade);
       float lift=root.w*t*fade;
+      if(kind<2.5) lift*=1.+.16*(1.-smoothstep(5.,10.,dist));
+      #ifdef BLADES
+        float detail=1.-smoothstep(4.,5.,dist);
+        // Spread the blades around a fixed world-space root. Taper each
+        // ribbon toward its tip, then unfold it into its atlas slice at 5 m.
+        float angle=seed*6.283+floor(uv.x*${bladeCount}.0-bend.w+.5)*2.4;
+        vec2 radial=vec2(cos(angle),sin(angle));
+        float radius=.44+.58*bend.y+(.49+.49*bend.x)*t*t;
+        vec2 spread=radial*radius*min(.62,root.w);
+        // Short verge grass needs lateral coverage but should stay low.
+        spread*=1.+.32*(1.-smoothstep(.16,.54,root.w));
+        float span=(1.+.3*bend.y)*width/${bladeCount || 1}.0;
+        spread+=side*(bend.w-.5)*span*(3.2-3.18*t);
+        offset=mix(offset,spread,detail);
+        lift*=mix(1.,bend.z,detail);
+        blade=vec3(bend.w,t,detail);
+        sway+=detail*.066*sin(phase*2.7+bend.x*15.);
+      #endif
       float press=0.;
       #ifdef GAME
         if(dist<15. && t>0.){
           vec2 foot=base;
-          #ifdef SHORT_GRASS
-            foot+=vec2(.18,.19);
-          #elif defined(BLADES)
-            foot+=offset*.55;
+          #ifdef BLADES
+            foot+=offset*.55*detail;
           #endif
-          vec3 bend=contactAt(vec3(foot.x,root.y,foot.y));
-          press=bend.z;
-          offset+=bend.xy*lift*(.61+.32*t);
+          vec3 contact=contactAt(vec3(foot.x,root.y,foot.y));
+          press=contact.z;
+          offset+=contact.xy*lift*(.61+.32*t);
           lift*=1.-.91*press*press;
         }
       #endif
@@ -229,8 +239,8 @@ function grassBatch(capacity, layer, game, bladeCount) {
       light*=(.92+.18*fract(seed*15.))*(1.-.32*mask.g);
       light*=1.+.12*(1.-direct)*skyState.x*(1.-skyState.z);
       #ifdef BLADES
-        light*=vec3(.96,.95,.89)*tone;
-        light+=vec3(.21,.13,.026)*smoothstep(.67,1.18,t)*direct;
+        light*=1.+detail*(.21*bend.w-.055);
+        light+=vec3(.21,.13,.026)*smoothstep(.67,1.18,t)*direct*detail;
       #endif
       // The upper leaves catch the sun in bands as gusts pass through.
       float crest=smoothstep(.53,.97,gust)*smoothstep(.48,.97,t)*direct;
@@ -247,22 +257,36 @@ function grassBatch(capacity, layer, game, bladeCount) {
     varying vec2 st;
     varying float cutoff;
     uniform sampler2D meadowMap;
+    #ifdef BLADES
+      varying vec3 blade;
+    #endif
     void main(){
-      vec3 color=light;
-      float coverage=1.;
+      vec4 tuft=texture2D(meadowMap,st,-.62);
       #ifndef BLADES
-        vec4 tuft=texture2D(meadowMap,st,-.62);
         if(tuft.a<cutoff*.5) discard;
-        coverage=smoothstep(cutoff*.5,cutoff+.28,tuft.a);
-        color*=mix(vec3(1.),tuft.rgb/tuft.a,.58);
       #endif
+      float coverage=smoothstep(cutoff*.5,cutoff+.28,tuft.a);
+      vec3 pigment=mix(vec3(1.),tuft.rgb/max(.001,tuft.a),.58);
+      #ifdef BLADES
+        // A tapered central stem keeps the silhouette full up close.
+        float axis=abs(blade.x-.5);
+        coverage*=1.-blade.z*smoothstep(.31,.5,axis)*(.48+.52*blade.y);
+        float stem=blade.z*(1.-smoothstep(.0,.045,axis-.14));
+        coverage=max(coverage,stem);
+        pigment=mix(pigment,vec3(1.),stem);
+      #endif
+      if(coverage<=0.) discard;
+      #ifdef BLADES
+        if(dot(p-cameraPosition,p-cameraPosition)<.42) discard;
+      #endif
+      vec3 color=light*pigment;
       #ifdef GAME
         if(dot(p-cameraPosition,p-cameraPosition)<64.) color*=1.-shade(p)*(.52-.4*skyState.z)*smoothstep(0.,.13,abs(sun.y));
       #endif
       gl_FragColor=vec4(color+haze,plantCoverage(coverage));
     }`,
-    { defines: { ...(game ? { GAME: 1 } : {}), ...(close ? { BLADES: 1 } : {}), ...(short ? { SHORT_GRASS: 1 } : {}) },
-      alphaToCoverage: !close, side: close ? T.DoubleSide : T.FrontSide },
+    { defines: { ...(game ? { GAME: 1 } : {}), ...(close ? { BLADES: 1 } : {}) },
+      alphaToCoverage: true, side: T.FrontSide },
   )
   const mesh = new T.Mesh(geometry, material)
   mesh.renderOrder = close ? 2 : 3
@@ -300,15 +324,14 @@ export function groundCover(game, canopyAt) {
   const compact = matchMedia('(pointer:coarse)').matches
   const side = Math.min(compact ? 22 : 27, tier(12, 19, 22, 27))
   const density = side * side
-  const range = grassRange()
   const cache = new Map()
   const offsets = []
   let capacity = 0
   for (let i = -12; i <= 12; i++) {
     for (let j = -12; j <= 12; j++) {
       const distance = Math.hypot(Math.max(0, Math.abs(i) - 1), Math.max(0, Math.abs(j) - 1)) * 8
-      if (distance >= tier(40, 64, 88, 96)) continue
-      const fraction = distance < 24 ? 1 : distance < 40 ? .2 : .04
+      if (distance >= grassRange.far) continue
+      const fraction = distance < 21 ? 1 : distance < grassRange.reduced ? .2 : .04
       const count = Math.ceil(density * fraction)
       offsets.push({ i, j, distance, count })
       capacity += count
@@ -316,9 +339,8 @@ export function groundCover(game, canopyAt) {
   }
   offsets.sort((a, b) => a.distance - b.distance)
   const preview = game && new URLSearchParams(location.search).get('webgpu') === '1' ? gpuMeadow(capacity) : null
-  const tufts = grassBatch(capacity, 'tufts', game)
-  const low = grassBatch(25 * density, 'short', game)
-  const detail = grassBatch(9 * density, 'blades', game, Math.min(compact ? 9 : 23, tier(4, 9, 13, 23)))
+  const tufts = grassBatch(capacity, game)
+  const detail = grassBatch(9 * density, game, Math.min(compact ? 9 : 12, grassBlades()))
   const bounds = new T.Sphere()
   const cellKey = (x, z, count) => (x * 512 + z) * (density + 1) + count
   const active = new Set(offsets.map(({ i, j, count }) => cellKey(i, j, count)))
@@ -371,9 +393,8 @@ export function groundCover(game, canopyAt) {
     for (const tile of offsets) tile.depth = (tile.i - x) ** 2 + (tile.j - z) ** 2
     offsets.sort((a, b) => a.depth - b.depth)
     tufts.reset()
-    low.reset()
     detail.reset()
-    for (const { cell, distance } of offsets) {
+    for (const { cell } of offsets) {
       if (!cell) continue
       const { box, data } = cell
       if (!data.length || !view.intersectsBox(box) || hidden?.(box)) continue
@@ -381,24 +402,17 @@ export function groundCover(game, canopyAt) {
         bounds.center.fromArray(data, i)
         const d2 = bounds.center.distanceToSquared(camera.position)
         const seed = data[i + 4]
-        const far = seed < .04 ? range.start + seed * range.spread : seed < .2 ? 32 + seed * 40 : 17 + seed * 7
-        if (d2 > (far + .01) ** 2 || d2 < .649 ** 2) continue
+        if (d2 >= grassReach(seed) ** 2 || d2 <= .65 ** 2) continue
         const h = data[i + 3]
         bounds.center.y += h * .5
-        // Cards widen in the distance. Near the player allow for bending on slopes.
-        bounds.radius = (d2 < 144 ? .86 : 1.65) + h * 2
+        bounds.radius = d2 < grassRange.near ** 2 ? .74 + h * 1.22 : (d2 < 144 ? .86 : 1.65) + h * 2
         if (!view.intersectsSphere(bounds)) continue
-        tufts.append(data, i)
-        if (distance < 16 && d2 < 15.91 ** 2 && data[i + 5] < 3) low.append(data, i)
-        if (distance === 0 && d2 < 7.96 ** 2) {
-          bounds.radius = h * 1.42
-          if (view.intersectsSphere(bounds)) detail.append(data, i)
-        }
+        const batch = d2 < grassRange.near ** 2 ? detail : tufts
+        batch.append(data, i)
       }
     }
     preview?.(offsets.filter(tile => tile.cell), changed || dirty, view, camera)
     tufts.upload()
-    low.upload()
     detail.upload()
   }
 }

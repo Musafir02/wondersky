@@ -25,7 +25,7 @@ try {
         jobs.set(kind, batch)
         prefetch(kind, batch)
       }
-      window.streamTest = { chunks, game, camera, view, jobs, height }
+      window.streamTest = { chunks, game, camera, view, jobs, height, scene }
       const clock =`).replace('game.follow()', `game.follow()
       if (streamTest.probe) {
         camera.position.set(64, 6, streamTest.probe)
@@ -51,6 +51,26 @@ try {
       return jobs.size === 2
     })
     assert.ok(visible, name + ' queued offscreen cells')
+    const grass = await page.evaluate(() => {
+      const { scene, camera } = streamTest
+      const seen = new Set()
+      const batches = scene.children.filter(mesh => mesh.geometry?.attributes.traits)
+      for (const { geometry } of batches) {
+        const { root, bend } = geometry.attributes
+        for (let i = 0; i < geometry.instanceCount; i++) {
+          const x = root.getX(i), y = root.getY(i), z = root.getZ(i)
+          const key = x + ',' + z
+          if (seen.has(key)) throw Error('Duplicate grass at ' + key)
+          seen.add(key)
+          const eye = camera.position
+          const d = Math.hypot(x - eye.x, y - eye.y, z - eye.z)
+          if (d >= 65 || Boolean(bend) !== (d < 5)) throw Error('Incorrect grass LOD at ' + d)
+        }
+      }
+      return { batches: batches.length, count: seen.size }
+    })
+    assert.equal(grass.batches, 2)
+    assert.ok(grass.count > 0)
     await page.screenshot({ path: dir + '/' + name + '.png' })
     console.log(name, await page.evaluate(() => ({
       ...streamTest.chunks.stats, preview: document.querySelector('#gpu-meadow')?.textContent,

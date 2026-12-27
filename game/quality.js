@@ -6,10 +6,15 @@ export const tier = (...values) => values[quality]
 
 // Match both sides of the conifer fade and CPU selection to avoid gaps.
 export const treeRange = () => tier(.55, .72, .87, 1)
-export const grassRange = () => ({
-  start: tier(32, 48, 66, 72), spread: tier(200, 400, 550, 600),
-  fade: tier(20, 25, 30, 31), fadeSpread: tier(150, 300, 400, 450),
-})
+// Stable seed prefixes let streaming drop distant roots without reshuffling
+// the survivors. The last 4% fade into the terrain between 35 and 65 m.
+export const grassRange = { near: 5, full: 15, reduced: 35, far: 65 }
+export const grassBlades = () => tier(8, 9, 10, 12)
+export function grassReach(seed) {
+  if (seed < .04) return 51 + seed * 350
+  if (seed < .2) return 25 + seed * 50
+  return 15 + seed * 6
+}
 
 export function graphics() {
   const menu = document.getElementById('graphics')
