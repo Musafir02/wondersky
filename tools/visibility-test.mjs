@@ -1,3 +1,4 @@
+import { gridIndices, distanceLevel } from '../src/grid-lod.js'
 import { waterGrid } from '../src/water-grid.js'
 import { landscape } from '../game/terrain.js'
 import { reflectionCache } from '../game/pass-cache.js'
@@ -95,7 +96,7 @@ camera.position.set(-160, 2, -152)
 assert.equal(cave(camera, camera.position)(target(-160, 1, -198)), false)
 camera.position.y = 0
 assert.equal(ridge(camera, camera.position), null)
-for (const step of [1, 2, 4, 8]) {
+for (const step of [1, 2, 4, 8, 16]) {
   const tile = patchData(-256, -256, step, (x, z) => Math.sin(x * .2) * Math.cos(z) * 5)
   const geometry = geometryFor(-256, -256, tile)
   const { strips } = geometry.userData
@@ -238,3 +239,64 @@ assert.equal(streamMeshes(terrainScene, view), true)
 assert.equal(streamMeshes(terrainScene, view), false)
 assert.equal(builds, 1)
 console.log('Deferred static batches build once on entering the view')
+
+// All levels must cover the same area with identical boundary samples.
+for (const step of [1, 2, 4, 8]) {
+  const ids = gridIndices(16, step, (x, z) => x + 17 * z)
+  const vertices = new Set(ids)
+  for (let i = 0; i <= 16; i++) {
+    for (const edge of [i, i + 16 * 17, i * 17, i * 17 + 16]) assert.ok(vertices.has(edge))
+  }
+  let area = 0
+  for (let i = 0; i < ids.length; i += 3) {
+    const [a, b, c] = ids.subarray(i, i + 3)
+    const x = v => v % 17, z = v => Math.floor(v / 17)
+    const twice = (z(b) - z(a)) * (x(c) - x(a)) - (x(b) - x(a)) * (z(c) - z(a))
+    assert.ok(twice > 0)
+    area += twice / 2
+  }
+  assert.equal(area, 256)
+}
+assert.equal(distanceLevel(101, [100, 200]), 1)
+assert.equal(distanceLevel(98, [100, 200], 1), 1)
+assert.equal(distanceLevel(89, [100, 200], 1), 0)
+assert.equal(distanceLevel(300, [100, 200], 0), 2)
+assert.equal(distanceLevel(0, [100, 200], 2), 0)
+
+const flat = geometryFor(0, 0, patchData(0, 0, 1, () => 5))
+const oneBlock = { intersectsBox: box => box.min.x < 0 && box.min.z < 0 }
+const triangles = distance => {
+  lens.position.set(8, 5 + distance, 8)
+  selectBlocks(flat, oneBlock, -Infinity, null, lens)
+  return flat.drawRange.count / 3
+}
+const counts = [0, 60, 150].map(triangles)
+assert.ok(counts[0] > counts[1] && counts[1] > counts[2])
+assert.equal(triangles(0), counts[0])
+assert.deepEqual(flat.index.array.slice(0, counts[0] * 3), flat.userData.source.slice(0, counts[0] * 3))
+const waterCounts = [0, 7, 15].map(y => {
+  selectWater(half, eye.set(0, y, 0))
+  return grid.drawRange.count / 6
+})
+assert.ok(waterCounts[0] > waterCounts[1] && waterCounts[1] > waterCounts[2])
+console.log('Triangles per terrain block', counts, 'per water patch', waterCounts)
+
+// A distant leaf cluster keeps its central tuft. Camera movement must
+// restore the original transforms and colors of the finer layers.
+const orchardScene = new T.Scene()
+const leaves = new T.InstancedMesh(new T.PlaneGeometry(), new T.MeshBasicMaterial(), 5)
+for (let i = 0; i < leaves.count; i++) {
+  leaves.setMatrixAt(i, new T.Matrix4().makeTranslation(i * .1, 0, -5))
+  leaves.setColorAt(i, new T.Color(i * .2, 0, 0))
+}
+orchardScene.add(leaves)
+instanceCulling(orchardScene)(leaves, { rangeByInstance: i => i === 0 ? Infinity : i * 20 })
+const leafEye = new T.PerspectiveCamera(60, 1, .1, 500)
+for (const [z, expected] of [[0, 5], [45, 3], [100, 1], [0, 5]]) {
+  leafEye.position.z = z
+  leafEye.updateMatrixWorld()
+  orchardScene.onBeforeRender(null, orchardScene, leafEye, null)
+  assert.equal(leaves.count, expected)
+  if (expected === 3) assert.ok(Math.abs(leaves.instanceColor.getX(1) - .6) < .001)
+}
+assert.ok(Math.abs(leaves.instanceColor.getX(1) - .2) < .001)

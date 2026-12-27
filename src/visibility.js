@@ -1,3 +1,4 @@
+import { distanceLevel } from './grid-lod.js'
 import * as T from 'three'
 import { tier } from '../game/quality.js'
 
@@ -55,11 +56,13 @@ export function selectBlocks(geometry, frustum, floor, hidden, camera, cutoff) {
       block.offset = -1
       continue
     }
-    const size = block.end - block.start
-    if (block.offset !== count) {
+    const lod = camera && block.indicesAt ? block.indicesAt(camera.position) : null
+    const size = lod ? lod.length : block.end - block.start
+    if (block.offset !== count || block.selected !== lod) {
+      block.selected = lod
       block.offset = count
       first = Math.min(first, count)
-      index.array.set(source.subarray(block.start, block.end), count)
+      index.array.set(lod ?? source.subarray(block.start, block.end), count)
       end = count + size
     }
     count += size
@@ -131,7 +134,7 @@ export function instanceCulling(scene, occlusion) {
       if (camera.layers.test(batch.mesh.layers)) batch.select(view, projection, camera, hidden, cutoff)
     }
   }
-  function register(mesh, { padding = 0, rocks = false, branches = false, coarse } = {}) {
+  function register(mesh, { padding = 0, rocks = false, branches = false, coarse, rangeByInstance } = {}) {
     const geometry = mesh.geometry
     const pine = !mesh.isInstancedMesh
     const attributes = pine ? [geometry.getAttribute('root')] : [mesh.instanceMatrix, mesh.instanceColor].filter(Boolean)
@@ -198,15 +201,16 @@ export function instanceCulling(scene, occlusion) {
         }
       }
     }
+    const rockLimits = [tier(32, 54, 95, 155)]
     function select(frustum, projection, camera, hidden, cutoff) {
-      if (coarse) {
-        const distance = tier(32, 54, 95, 155)
-        mesh.geometry = group.distanceToPoint(camera.position) > distance ? coarse : geometry
-      }
       let selection = selections.get(camera)
       if (!selection) {
         selection = { view: new T.Matrix4(), ids: new Int32Array(capacity) }
         selections.set(camera, selection)
+      }
+      if (coarse) {
+        selection.level = distanceLevel(group.distanceToPoint(camera.position), rockLimits, selection.level)
+        mesh.geometry = selection.level ? coarse : geometry
       }
       if (selection.cutoff !== cutoff || selection.revision !== revision || selection.hidden !== hidden || !selection.view.equals(projection)) {
         selection.cutoff = cutoff
@@ -223,6 +227,8 @@ export function instanceCulling(scene, occlusion) {
             box.min.fromArray(bounds, i * 6)
             box.max.fromArray(bounds, i * 6 + 3)
             if (!frustum.intersectsBox(box) || tooSmall(box, camera, cutoff) || (rocks && hidden?.(box))) continue
+            if (rangeByInstance && camera.isPerspectiveCamera &&
+                box.distanceToPoint(camera.position) > rangeByInstance(i)) continue
             selection.ids[selection.length++] = i
           }
         }

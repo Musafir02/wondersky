@@ -26,7 +26,12 @@ try {
         prefetch(kind, batch)
       }
       window.streamTest = { chunks, game, camera, view, jobs, height }
-      const clock =`)
+      const clock =`).replace('game.follow()', `game.follow()
+      if (streamTest.probe) {
+        camera.position.set(64, 6, streamTest.probe)
+        camera.rotation.set(0, 0, 0)
+        camera.updateMatrixWorld()
+      }`)
     await route.fulfill({ response, body })
   })
   await page.goto('http://localhost:3000/' + (gpu ? '?webgpu=1' : ''), { timeout: 90000 })
@@ -71,7 +76,18 @@ try {
   await page.keyboard.up('w')
   await page.keyboard.up('Shift')
   await snapshot('sprint')
+  // Cross the 24 m terrain boundary independently of sprint speed and FPS.
+  await page.evaluate(() => { streamTest.probe = 32 })
+  await page.waitForFunction(() => streamTest.camera.position.z === 32 && streamTest.chunks.idle &&
+    streamTest.jobs.get('terrain').some(job => job.x === 0 && job.z === -128 && job.step === 1))
+  const before = await page.evaluate(() => {
+    streamTest.probe = 14
+    return streamTest.chunks.stats.terrain
+  })
+  await page.waitForFunction(() => streamTest.camera.position.z === 14)
   const stats = await page.evaluate(() => streamTest.chunks.stats)
+  console.log('Terrain tiles reused across LOD boundary', stats.terrain - before)
+  assert.ok(stats.terrain > before)
   assert.equal(stats.failed, false)
   assert.ok(stats.grass > 0)
   assert.ok(stats.terrain > 0)

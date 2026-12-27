@@ -31,21 +31,22 @@ function surfaces() {
     if(mirrorPass>.5 && p.y<0.)discard;
     vec3 N=normalize(n)*(gl_FrontFacing?1.:-1.);
     vec2 world=vec2(p.x+.61*p.z,p.y-.45*p.z);
-    float grain=texture2D(cragMap,world*.33).r;
+    float detail=1.-smoothstep(45.,175.,distance(cameraPosition,p));
+    float grain=mix(.5,texture2D(cragMap,world*.33).r,detail);
     float stain=texture2D(rockMap,world*vec2(.16,.074)).g;
     vec3 color;
     if(mat.x<.5){
       vec2 block=st*vec2(.94,1.94)+vec2(.014*grain,.016*stain);
       block.x+=.5*mod(floor(block.y),2.);
       color=mix(vec3(.61,.62,.65),vec3(.87,.79,.66),.21+.52*hash(floor(block)));
-      color*=.82+.18*joint(block,.033);
+      color*=mix(.98,.82+.18*joint(block,.033),detail);
       color*=.92+.12*stain+.09*grain;
       color=mix(color*vec3(.54,.75,.73),color,smoothstep(.1,1.45,p.y));
     }else if(mat.x<1.5){
       vec2 plank=st*vec2(.22,3.4);
       float grainLine=texture2D(barkMap,plank.yx*vec2(.13,.41)).r;
       color=vec3(.415,.215,.166)*(.79+.16*hash(floor(plank))+.45*grainLine);
-      color*=.82+.18*joint(plank,.043);
+      color*=mix(.98,.82+.18*joint(plank,.043),detail);
     }else if(mat.x<2.5 || (mat.x>8.5 && mat.x<9.5)){
       // Rows cross the slope of each pitched roof.
       vec2 tile=st.yx*vec2(2.62,3.);
@@ -53,7 +54,7 @@ function surfaces() {
       tile.x+=.5*mod(floor(tile.y),2.);
       float edge=joint(tile,.055);
       color=mat.x<2.5?vec3(.71,.249,.157):vec3(.115,.51,.56);
-      color*=(.91+.2*hash(floor(tile)))*(.74+.26*edge);
+      color*=mix(.98,(.91+.2*hash(floor(tile)))*(.74+.26*edge),detail);
       color*=mix(.84+.26*fract(tile.y),1.,smoothstep(.2,.95,fwidth(tile.y)));
     }else if(mat.x<3.5){
       vec3 sky=reflect(normalize(p-cameraPosition),N);

@@ -1,3 +1,4 @@
+import { treeRange } from '../game/quality.js'
 import { deferMesh } from './visibility.js'
 import * as T from 'three'
 import { height, scene, shader, uniforms } from './world.js'
@@ -137,6 +138,13 @@ function buildOrchard(trees, cull, bark, leaves, random) {
   stems.layers.enable(3)
   scene.add(stems, sprays, shade)
   cull?.(stems)
-  cull?.(sprays, { padding: .1 })
+  // Keep the broad central tuft of each branch. Stagger removal of
+  // satellite leaves across branches so the whole crown never switches at once.
+  const ranges = [Infinity, 235, 155, 105, 65]
+  const range = treeRange()
+  cull?.(sprays, {
+    padding: .1,
+    rangeByInstance: i => (ranges[i % 5] + (Math.floor(i / 5) * 13 % 27)) * range,
+  })
   cull?.(shade)
 }

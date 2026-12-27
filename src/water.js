@@ -74,11 +74,14 @@ export function water(renderer, game = false) {
     #endif
     void main(){
       vec2 q=p.xz;
+      float dist=distance(cameraPosition,p);
+      float ripple=1.-smoothstep(35.,125.,dist);
+      float waveDetail=1.-smoothstep(100.,350.,dist);
       float sea=smoothstep(180.,308.,p.z);
       float depth=max(0.,texture2D(bed,.5+q/2049.).r-.098+(p.y>100.?0.:p.y*.135));
       vec2 flow=vec2(-.004,.027)*clockTime;
-      vec2 a=texture2D(waveMap,q*.083-flow).xy-.5;
-      vec2 b=texture2D(waveMap,q.yx*.167+flow*.72).yx-.5;
+      vec2 a=waveDetail*(texture2D(waveMap,q*.083-flow).xy-.5);
+      vec2 b=ripple*(texture2D(waveMap,q.yx*.167+flow*.72).yx-.5);
       vec3 swell=texture2D(waveMap,q*.018+flow*.34).rgb-.5;
       vec2 broad=texture2D(waveMap,q.yx*.012-flow*.42).yx-.5;
       vec2 slope=(a+b*.56+swell.xy*.86+broad*.9)*(.052+.123*sea);
@@ -124,13 +127,13 @@ export function water(renderer, game = false) {
       }
       body*=.89+.13*land(q).r+.14*swell.z;
       float shimmer=texture2D(flowMap,q*vec2(.061,.29)+flow*.87+.061*a).r;
-      float caustic=1.-smoothstep(.009,.03,abs(shimmer-.48));
+      float caustic=ripple*(1.-smoothstep(.009,.03,abs(shimmer-.48)));
       body+=vec3(.14,.11,.065)*caustic*(1.-smoothstep(.03,.35,depth));
       vec3 result=mix(body*lightTint,refl,.13+.62*fres)+glint*lightTint*vec3(1.,.93,.68);
       float line=depth+.12*swell.z+.06*a.x+.03*sin(clockTime*1.75+p.x*.4);
       float foam=1.-smoothstep(.012,.057,line);
-      foam+=.38*(1.-smoothstep(.006,.022,abs(line-.093)))*smoothstep(.29,.63,shimmer);
-      float gleam=smoothstep(.72,.80,shimmer)*smoothstep(.06,.33,depth);
+      foam+=waveDetail*.38*(1.-smoothstep(.006,.022,abs(line-.093)))*smoothstep(.29,.63,shimmer);
+      float gleam=waveDetail*smoothstep(.72,.80,shimmer)*smoothstep(.06,.33,depth);
       result+=vec3(.63,.94,1.)*gleam*skyState.x*(1.-skyState.z);
       foam+=.64*sea*smoothstep(.51,.78,a.x+b.y+swell.x)*(1.-smoothstep(.02,.59,depth));
       #ifdef HIKER
@@ -161,7 +164,6 @@ export function water(renderer, game = false) {
           result=mix(result,vec3(.86,.96,.98)*lightTint*(.84+.24*churn),foamCover);
         }
       #endif
-      float dist=distance(cameraPosition,p);
       result=mix(result,hazeColor,max(fogAmount(dist,p.y),smoothstep(160.,2100.,dist)));
       gl_FragColor=vec4(result,mix(.55,1.,smoothstep(0.,.117,depth)));
     }`,

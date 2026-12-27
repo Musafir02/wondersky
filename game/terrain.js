@@ -1,3 +1,4 @@
+import { distanceLevel, gridIndices } from '../src/grid-lod.js'
 import { tier } from './quality.js'
 import { cellBounds, selectBlocks } from '../src/visibility.js'
 export { selectBlocks }
@@ -61,7 +62,7 @@ export function patchData(x, z, step, height) {
     return index
   }
   const size = 128
-  const width = step <= 2 ? 16 : 8
+  const width = step <= 2 ? 16 : Math.max(8, step)
   const depth = step <= 2 ? 16 : 128
   for (let a = 0; a < size; a += width) for (let b = 0; b < size; b += depth) {
     strip = { start: indices.length, low: Infinity, high: -Infinity, a, b, width, depth }
@@ -108,6 +109,26 @@ export function geometryFor(x, z, { positions, normals, dampness, indices, strip
       new T.Vector3(x + strip.a + strip.width, strip.high, z + strip.b + strip.depth),
     ).expandByScalar(.01)
   }
+  // Large near tiles can span several LOD bands. Reuse their vertices
+  // and switch individual 16 m blocks without rebuilding the entire tile.
+  if (positions.length === 129 * 129 * 3) {
+    const lookup = new Uint16Array(129 * 129)
+    for (let i = 0; i < positions.length; i += 3) {
+      lookup[positions[i] - x + 129 * (positions[i + 2] - z)] = i / 3
+    }
+    const limits = [tier(24, 32, 42, 54), tier(65, 82, 100, 125)]
+    for (const block of strips) {
+      // Preserve cave openings and steep vertical faces.
+      if (block.end - block.start !== 16 * 16 * 6 || block.high - block.low > 12) continue
+      const levels = [indices.subarray(block.start, block.end)]
+      block.indicesAt = eye => {
+        const level = distanceLevel(block.box.distanceToPoint(eye), limits, block.level)
+        block.level = level
+        return levels[level] ??= gridIndices(16, 1 << level,
+          (i, j) => lookup[block.a + i + 129 * (block.b + j)])
+      }
+    }
+  }
   const geom = new T.BufferGeometry()
   geom.userData.strips = strips
   geom.setAttribute('position', new T.BufferAttribute(positions, 3))
@@ -148,7 +169,9 @@ export function ridgeOcclusion(height) {
     const left = (acrossX ? min.x : min.z) - side
     const right = (acrossX ? max.x : max.z) - side
     const rise = max.y - eye.y
-    for (let d = 16; d < near - 4; d += Math.min(24, d * .55)) {
+    // Only use the 8 m ridge grid where the terrain still has every
+    // 8 m sample. The coarsest tiles can interpolate across these ridges.
+    for (let d = 16; d < near - 4 && d <= 210; d += Math.min(24, d * .55)) {
       const line = Math.round((origin + Math.sign(a) * d) / 8) * 8
       const delta = Math.abs(line - origin)
       const top = eye.y + rise * delta / (rise > 0 ? near : far) + .12
@@ -189,6 +212,7 @@ export function ridgeOcclusion(height) {
 export function landscape(scene, mat, height) {
   const tiles = []
   const mid = tier(66, 88, 112, 135), far = tier(170, 230, 300, 350)
+  const limits = [24, mid, far, tier(420, 540, 680, 820)]
   for (let z = -1024; z < 512; z += 128)
     for (let x = -1024; x < 1024; x += 128) {
       tiles.push({ x, z, step: 0 })
@@ -219,7 +243,7 @@ export function landscape(scene, mat, height) {
       }
       const { strips, source } = geometry.userData
       if (source) {
-        selectBlocks(geometry, frustum, floor, hidden)
+        selectBlocks(geometry, frustum, floor, hidden, occlusion?.camera ?? camera)
         continue
       }
       let first = 0, last = strips.length - 1
@@ -238,11 +262,19 @@ export function landscape(scene, mat, height) {
     for (const tile of tiles) {
       const { x, z } = tile
       if (camera && !context.view.intersectsBox(bounds(x, z))) continue
-      const distance = Math.max(0, Math.abs(pos.x - x - 64) - 64, Math.abs(pos.z - z - 64) - 64)
+      const horizontal = Math.hypot(Math.max(0, Math.abs(pos.x - x - 64) - 64),
+        Math.max(0, Math.abs(pos.z - z - 64) - 64))
+      const distance = camera ? bounds(x, z).distanceToPoint(pos) : horizontal
       const cave = gorgeX >= x && gorgeX < x + 128 && gorgeZ >= z && gorgeZ < z + 128
       const ruins = x >= -384 && x <= -256 && (z === -128 || z === 0)
-      const spacing = d => cave || d < 24 || (ruins && d < 160) ? 1 : d < mid || ruins ? 2 : d < far ? 4 : 8
+      const spacing = d => {
+        if (cave) return 1
+        if (ruins) return d < (tile.level === 1 ? 144 : 160) ? 1 : 2
+        const level = distanceLevel(d, limits, tile.level)
+        return level === 4 && horizontal < 375 ? 8 : 1 << level
+      }
       const step = spacing(distance)
+      tile.level = Math.log2(step)
       if (jobs) {
         for (const next of [spacing(distance - 18), spacing(distance + 18)]) {
           if (next !== step) jobs.push({ key: [x, z, next].join(), x, z, step: next })
