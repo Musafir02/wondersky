@@ -1,5 +1,5 @@
 import { tier } from './quality.js'
-import { selectBlocks } from '../src/visibility.js'
+import { cellBounds, selectBlocks } from '../src/visibility.js'
 export { selectBlocks }
 import * as T from 'three'
 import { gorgeX, gorgeZ, lip, streamCenter } from './gorge-terrain.js'
@@ -229,15 +229,15 @@ export function landscape(scene, mat, height) {
       else geometry.setDrawRange(strips[first].start, strips[last].end - strips[first].start)
     }
   }
-  let lastX, lastZ
-  return function update(pos, chunks, view) {
-    occlusion = view
-    const u = Math.floor(pos.x / 8), v = Math.floor(pos.z / 8)
-    const jobs = chunks && (u !== lastX || v !== lastZ) ? [] : null
-    lastX = u
-    lastZ = v
+  const bounds = cellBounds(height, 128, .01)
+  return function update(pos, chunks, context) {
+    occlusion = context
+    const camera = context?.camera
+    if (camera) pos = camera.position
+    const jobs = chunks ? [] : null
     for (const tile of tiles) {
       const { x, z } = tile
+      if (camera && !context.view.intersectsBox(bounds(x, z))) continue
       const distance = Math.max(0, Math.abs(pos.x - x - 64) - 64, Math.abs(pos.z - z - 64) - 64)
       const cave = gorgeX >= x && gorgeX < x + 128 && gorgeZ >= z && gorgeZ < z + 128
       const ruins = x >= -384 && x <= -256 && (z === -128 || z === 0)

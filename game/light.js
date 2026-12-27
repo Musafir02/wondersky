@@ -127,7 +127,8 @@ export function regionalShadows(renderer, scene, compact) {
   light.layers.set(3)
   uniforms.stoneLight = { value: new T.Matrix4() }
   uniforms.stoneDepth = { value: null }
-  return function update(player) {
+  return function update(player, castersChanged) {
+    if (castersChanged) for (const entry of maps.values()) entry.last.setScalar(Infinity)
     const east = player.x > (target.x > 0 ? 105 : 130) && player.z > 0
     const coast = !east && player.z > (target.z > 200 ? 192 : 212)
     if (coast) target.set(-50, 15, 298)

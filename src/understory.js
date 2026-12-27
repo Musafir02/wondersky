@@ -1,4 +1,4 @@
-import { plantCell } from './visibility.js'
+import { cellBounds, plantCell } from './visibility.js'
 import { corollas } from './corollas.js'
 import * as T from 'three'
 import { camera, height, scene, shader, uniforms } from './world.js'
@@ -305,16 +305,21 @@ export function understory(game, canopyAt, stamp, solids) {
   const cache = new Map()
   const cells = []
   const bounds = new T.Sphere()
-  let lastX, lastZ
-  function stream(x, z) {
+  const boundsFor = cellBounds(height, 16, 2.6, 4)
+  function stream(x, z, view, hidden) {
     cells.length = 0
     for (let i = x - 8; i <= x + 8; i++) {
       for (let j = z - 8; j <= z + 8; j++) {
         const key = i * 256 + j
         const group = groves.get(key)
         const ring = Math.max(Math.abs(i - x), Math.abs(j - z))
-        if (group) cells.push({ ...plantCell(group, 4, 5.5), layers: ring <= 3 ? 3 : 1 })
+        if (group) {
+          group.cell ??= plantCell(group, 4, 5.5)
+          cells.push({ ...group.cell, layers: ring <= 3 ? 3 : 1 })
+        }
         if (ring > 3) continue
+        const box = boundsFor(i * 16, j * 16)
+        if (!view.intersectsBox(box) || hidden?.(box)) continue
         const flowers = cache.get(key) ?? plantCell(blooms(i, j, canopyAt), 4, 2.5)
         cache.delete(key)
         cache.set(key, flowers)
@@ -325,9 +330,7 @@ export function understory(game, canopyAt, stamp, solids) {
   }
   return function update(u, v, view, hidden) {
     const x = Math.floor(u / 2), z = Math.floor(v / 2)
-    if (x !== lastX || z !== lastZ) stream(x, z)
-    lastX = x
-    lastZ = z
+    stream(x, z, view, hidden)
     close.reset()
     let count = 0
     for (const { data, box, layers, near } of cells) {

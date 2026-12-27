@@ -47,13 +47,15 @@ export function chunkStream(heights, uniforms) {
   }
   return {
     stats,
+    get idle() { return !busy && ready.size === queue.size },
     prefetch(kind, jobs) {
       if (!worker) return
       for (const [key, job] of queue) if (job.kind === kind) queue.delete(key)
       for (const job of jobs) queue.set(job.key, { ...job, kind })
       for (const key of ready.keys()) if (!queue.has(key)) ready.delete(key)
-      dispatch()
     },
+    // Submit only after both layers have discarded stale work for this view.
+    dispatch,
     take(key) {
       const value = ready.get(key)
       if (value) stats[queue.get(key).kind]++

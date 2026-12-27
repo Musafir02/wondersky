@@ -1,3 +1,4 @@
+import { deferMesh } from './visibility.js'
 import * as T from 'three'
 import { height, scene, shader, uniforms } from './world.js'
 import { mulberry32 } from './core.js'
@@ -67,8 +68,28 @@ export function orchard(trees, cull) {
       vec3 wood=mix(vec3(.22,.115,.14),vec3(.52,.31,.21),stripe);
       gl_FragColor=vec4(air(wood*daylight(normalize(n),sunshine(p)),p),1.);
     }`, { defines: { GAME: 1 } })
+  const leaves = foliage(random)
+  const groups = new Map()
+  for (const tree of trees) {
+    const [x, z, h] = tree
+    const key = Math.floor(x / 64) * 256 + Math.floor(z / 64)
+    if (!groups.has(key)) groups.set(key, { box: new T.Box3(), trees: [] })
+    const group = groups.get(key)
+    const y = height(x, z)
+    group.box.expandByPoint(new T.Vector3(x - h, y - 1, z - h))
+    group.box.expandByPoint(new T.Vector3(x + h, y + h * 1.4, z + h))
+    group.trees.push(tree)
+  }
+  for (const { box, trees } of groups.values()) {
+    // Independent seeds keep the tree shapes stable across different approach directions.
+    const seed = random() * 4294967296
+    deferMesh(scene, box, () => buildOrchard(trees, cull, bark, leaves, mulberry32(seed)))
+  }
+}
+
+function buildOrchard(trees, cull, bark, leaves, random) {
   const stems = new T.InstancedMesh(new T.CylinderGeometry(.46, 1, 1, 8), bark, trees.length * 17)
-  const sprays = new T.InstancedMesh(new T.PlaneGeometry(), foliage(random), trees.length * 40)
+  const sprays = new T.InstancedMesh(new T.PlaneGeometry(), leaves, trees.length * 40)
   // Low-poly volumes cast stable shadows independent of the camera-facing leaves.
   const shade = new T.InstancedMesh(new T.IcosahedronGeometry(1), new T.MeshDepthMaterial(), trees.length * 8)
   shade.count = 0

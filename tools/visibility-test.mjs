@@ -1,7 +1,9 @@
+import { waterGrid } from '../src/water-grid.js'
+import { landscape } from '../game/terrain.js'
 import { reflectionCache } from '../game/pass-cache.js'
 import assert from 'node:assert/strict'
 import * as T from 'three'
-import { cameraView, instanceCulling, plantCell } from '../src/visibility.js'
+import { cameraView, deferMesh, instanceCulling, plantCell, streamMeshes } from '../src/visibility.js'
 import { geometryFor, patchData, ridgeOcclusion, selectBlocks } from '../game/terrain.js'
 
 const scene = new T.Scene()
@@ -188,3 +190,51 @@ assert.deepEqual(faces(), front)
 selectBlocks(facade, { intersectsBox: () => true }, -Infinity, box => box.max.z < 0)
 assert.deepEqual(faces(), back)
 console.log('Spatial cells and static building visibility passed')
+
+// A camera turn without movement must build previously unseen tiles.
+const terrainScene = new T.Scene()
+const ground = landscape(terrainScene, new T.MeshBasicMaterial(), () => 5)
+const lens = new T.PerspectiveCamera(60, 1, .1, 180)
+lens.position.set(64, 8, 64)
+const view = new T.Frustum()
+function turn(angle) {
+  lens.rotation.y = angle
+  lens.updateMatrixWorld()
+  view.setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(lens.projectionMatrix, lens.matrixWorldInverse))
+  ground(lens.position, null, { camera: lens, view })
+}
+turn(0)
+assert.ok(terrainScene.children.length > 0)
+assert.ok(terrainScene.children.every(m => view.intersectsBox(m.geometry.boundingBox)))
+assert.ok(terrainScene.children.every(m => m.geometry.boundingBox.min.z < 128))
+turn(Math.PI)
+assert.ok(terrainScene.children.some(m => m.geometry.boundingBox.max.z > 129))
+const built = terrainScene.children.length
+turn(0)
+assert.equal(terrainScene.children.length, built)
+
+const grid = new T.PlaneGeometry(16, 16, 16, 16).rotateX(-Math.PI / 2)
+const selectWater = waterGrid(grid, 16, 10)
+const eye = new T.Vector3()
+const half = { intersectsBox: box => box.max.z < 1 }
+assert.equal(selectWater(half, eye), true)
+assert.equal(grid.drawRange.count, 2 * 8 * 8 * 6)
+const nearWater = grid.index.array.slice(0, grid.drawRange.count)
+assert.equal(selectWater(half, eye.set(0, 50, 0)), true)
+assert.equal(grid.drawRange.count, 2 * 32 * 3)
+assert.equal(selectWater({ intersectsBox: () => false }, eye), false)
+assert.equal(grid.drawRange.count, 0)
+selectWater(half, eye.set(0, 0, 0))
+assert.deepEqual(grid.index.array.slice(0, grid.drawRange.count), nearWater)
+console.log('Camera-only terrain generation and water LOD passed')
+
+let builds = 0
+const behind = new T.Box3(new T.Vector3(63, 4, 90), new T.Vector3(65, 9, 92))
+deferMesh(terrainScene, behind, () => builds++)
+assert.equal(streamMeshes(terrainScene, view), false)
+assert.equal(builds, 0)
+turn(Math.PI)
+assert.equal(streamMeshes(terrainScene, view), true)
+assert.equal(streamMeshes(terrainScene, view), false)
+assert.equal(builds, 1)
+console.log('Deferred static batches build once on entering the view')

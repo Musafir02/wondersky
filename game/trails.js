@@ -128,9 +128,10 @@ export function survey(scene) {
       ? saved.active
       : trails.findIndex((_, i) => !visited.has(i))
   const poles = []
+  const bounds = trails.map(point => new T.Sphere(new T.Vector3(point.x, height(point.x, point.z) + 1.5, point.z), 2.3))
   const wood = new T.MeshStandardMaterial({ color: 0x715033 })
   const ivory = new T.MeshStandardMaterial({ color: 0xf9e9bb })
-  for (const [i, point] of trails.entries()) {
+  function makePole(point, i) {
     const pole = new T.Group()
     pole.position.set(point.x, height(point.x, point.z) - 0.32, point.z)
     const stick = new T.Mesh(new T.CylinderGeometry(0.033, 0.075, 3.68, 10), wood)
@@ -147,28 +148,38 @@ export function survey(scene) {
     if (point.zone === 'Glacial Basin' || point.zone === 'Blackpine Forest') pole.rotation.y = -Math.PI / 2
     pole.add(flag)
     scene.add(pole)
-    poles.push(flag)
+    return flag
   }
   function save() {
     try {
       localStorage.setItem(key, JSON.stringify({ visited: [...visited], active }))
     } catch {}
   }
-  function tick(player, time) {
+  function tick(player, time, view, eye) {
     const collected = []
     trails.forEach((point, i) => {
-      const vertices = poles[i].geometry.attributes.position
+      const distance = eye ? bounds[i].center.distanceToSquared(eye) : Infinity
+      const visible = distance < 900 ** 2 && view.intersectsSphere(bounds[i])
+      if (visible) poles[i] ??= makePole(point, i)
+      if (poles[i]) {
+        poles[i].parent.visible = visible
+        poles[i].parent.children[1].visible = distance < 120 ** 2
+      }
+      if (visible && distance < 180 ** 2) wave(poles[i], time, i)
+      if (point.mustLand && !player.grounded) return
+      if (visited.has(i) || player.lift > 4.2 || Math.hypot(point.x - player.x, point.z - player.z) > 4.2) return
+      visited.add(i)
+      collected.push(point)
+      poles[i]?.material.color.setHex(0x55aba0)
+    })
+    function wave(flag, time, i) {
+      const vertices = flag.geometry.attributes.position
       for (let k = 0; k < vertices.count; k++) {
         const offset = vertices.getX(k) + 0.52
         vertices.setZ(k, offset * 0.14 * Math.sin(offset * 7 - time * 4 + i))
       }
       vertices.needsUpdate = true
-      if (point.mustLand && !player.grounded) return
-      if (visited.has(i) || player.lift > 4.2 || Math.hypot(point.x - player.x, point.z - player.z) > 4.2) return
-      visited.add(i)
-      collected.push(point)
-      poles[i].material.color.setHex(0x55aba0)
-    })
+    }
     if (collected.length) {
       if (visited.has(active)) active = trails.findIndex((_, i) => !visited.has(i))
       save()

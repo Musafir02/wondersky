@@ -1,3 +1,4 @@
+import { deferMesh } from '../src/visibility.js'
 import * as T from 'three'
 import { scene, shader } from '../src/world.js'
 import { mulberry32 } from '../src/core.js'
@@ -71,11 +72,19 @@ function surfaces() {
   }`, { side: T.DoubleSide, defines: { PLAYER: 1 } })
 }
 
+// Keep placement and collision independent of the camera. Defer vertex,
+// normal and UV construction until a spatial batch enters the main view.
 export function builders(solids, seed, structural = false) {
   const random = mulberry32(seed)
-  const positions = [], normals = [], uv = [], finishes = [], indices = []
-  const a = new T.Vector3(), b = new T.Vector3()
+  const faces = []
   function face(corners, kind, value) {
+    faces.push({ corners, kind, value })
+  }
+  function buffers() {
+    return { positions: [], normals: [], uv: [], finishes: [], indices: [] }
+  }
+  const a = new T.Vector3(), b = new T.Vector3()
+  function emit({ positions, normals, uv, finishes, indices }, { corners, kind, value }) {
     const start = positions.length / 3
     a.fromArray(corners[1]).sub(b.fromArray(corners[0]))
     const length = a.length()
@@ -165,13 +174,34 @@ export function builders(solids, seed, structural = false) {
     return { box, prism, arch, world, solid, spire, drum }
   }
   function finish(moving = false) {
+    const material = surfaces()
+    if (moving) return meshFor(faces, material, true)
+    const groups = new Map()
+    const point = new T.Vector3()
+    for (const face of faces) {
+      const [x, , z] = face.corners[0]
+      const key = Math.floor(x / 64) * 256 + Math.floor(z / 64)
+      if (!groups.has(key)) groups.set(key, { box: new T.Box3(), faces: [] })
+      const group = groups.get(key)
+      group.faces.push(face)
+      for (const corner of face.corners) group.box.expandByPoint(point.fromArray(corner))
+    }
+    for (const { box, faces } of groups.values()) {
+      deferMesh(scene, box, () => meshFor(faces, material, false))
+    }
+    faces.length = 0
+  }
+  function meshFor(batch, material, moving) {
+    const data = buffers()
+    for (const face of batch) emit(data, face)
+    const { positions, normals, uv, finishes, indices } = data
     const geo = new T.BufferGeometry()
     geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
     geo.setAttribute('normal', new T.Float32BufferAttribute(normals, 3))
     geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
     geo.setAttribute('finish', new T.Float32BufferAttribute(finishes, 2))
     geo.setIndex(indices)
-    const mesh = new T.Mesh(geo, surfaces())
+    const mesh = new T.Mesh(geo, material)
     mesh.userData.staticBuilding = !moving
     mesh.layers.enable(3)
     scene.add(mesh)

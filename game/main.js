@@ -1,7 +1,7 @@
 import { graphics } from './quality.js'
 import { reflectionCache } from './pass-cache.js'
 import { chunkStream } from '../src/chunks.js'
-import { instanceCulling } from '../src/visibility.js'
+import { instanceCulling, streamMeshes } from '../src/visibility.js'
 import { landmarks } from './landmarks.js'
 import { eastScenery } from './east-scenery.js'
 import { alpineScenery } from './alpine-scenery.js'
@@ -70,6 +70,8 @@ async function play() {
   const hud = setupHud(game, route, climate)
   const audio = soundscape()
   const { player } = game
+  const view = new T.Frustum()
+  const projection = new T.Matrix4()
   const clock = new T.Clock()
   let time = 0,
     frames = 0
@@ -89,11 +91,13 @@ async function play() {
     const steps = Math.ceil(dt / 0.025)
     for (let i = 0; i < steps; i++) game.step(dt / steps, time)
     game.follow()
+    view.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
     brush(player, dt, height(player.x, player.z))
     contacts.update(camera.position)
     hidden = ridges(camera, player)
-    ground(player, chunks, { camera, hidden })
+    ground(player, chunks, { camera, hidden, view })
     const movedCell = cover(hidden, chunks)
+    chunks.dispatch()
     const step = hiker.pose({ ...player, speed: player.gait || 0, rain: skyConditions.rain }, time, dt)
     wing(player, time)
     audio(player, time, false, step, skyConditions)
@@ -106,8 +110,8 @@ async function play() {
       -Math.cos(player.heading) * wake,
     )
     castShadow(player)
-    shadeRegions(player)
-    const collected = route.tick(player, time)
+    shadeRegions(player, streamMeshes(scene, view))
+    const collected = route.tick(player, time, view, camera.position)
     if (collected) hud.announce(collected)
     hud.paint()
     reflect(frames, player.y < level + 1, movedCell)

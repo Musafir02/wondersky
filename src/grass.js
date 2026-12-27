@@ -1,6 +1,6 @@
 import { tier, grassRange } from '../game/quality.js'
 import { gpuMeadow } from './gpu-meadow.js'
-import { plantCell } from './visibility.js'
+import { cellBounds, plantCell } from './visibility.js'
 import * as T from 'three'
 import { camera, height, meadowColor, scene, shader, uniforms } from './world.js'
 import { mulberry32 } from './core.js'
@@ -331,13 +331,25 @@ export function groundCover(game, canopyAt) {
       }
     }
   }
-  function stream(u, v, chunks) {
+  const boundsFor = cellBounds(height, 8, 6)
+  function stream(u, v, chunks, view, hidden) {
+    let dirty = false
+    function wanted(x, z) {
+      const box = boundsFor(x * 8, z * 8)
+      return view.intersectsBox(box) && !hidden?.(box)
+    }
     for (const tile of offsets) {
       const { i, j, count } = tile
+      if (!wanted(u + i, v + j)) {
+        if (tile.cell) dirty = true
+        tile.cell = null
+        continue
+      }
       const key = cellKey(u + i, v + j, count)
       const cell = cache.get(key) ?? plantCell(chunks?.take(key) ?? scatter(u + i, v + j, side, canopyAt, count, height, pathAt), 8, 6)
       cache.delete(key)
       cache.set(key, cell)
+      if (tile.cell !== cell) dirty = true
       tile.cell = cell
     }
     while (cache.size > offsets.length * 1.5) cache.delete(cache.keys().next().value)
@@ -346,13 +358,14 @@ export function groundCover(game, canopyAt) {
       for (const { i, j, count } of shell.values()) {
         const x = u + i, z = v + j
         const key = cellKey(x, z, count)
-        if (!cache.has(key)) jobs.push({ key, x, z, side, count })
+        if (!cache.has(key) && wanted(x, z)) jobs.push({ key, x, z, side, count })
       }
       chunks.prefetch('grass', jobs)
     }
+    return dirty
   }
   return function update(u, v, changed, view, hidden, chunks) {
-    if (changed) stream(u, v, chunks)
+    const dirty = stream(u, v, chunks, view, hidden)
     const x = camera.position.x / 8 - u - .5
     const z = camera.position.z / 8 - v - .5
     for (const tile of offsets) tile.depth = (tile.i - x) ** 2 + (tile.j - z) ** 2
@@ -361,6 +374,7 @@ export function groundCover(game, canopyAt) {
     low.reset()
     detail.reset()
     for (const { cell, distance } of offsets) {
+      if (!cell) continue
       const { box, data } = cell
       if (!data.length || !view.intersectsBox(box) || hidden?.(box)) continue
       for (let i = 0; i < data.length; i += 8) {
@@ -382,7 +396,7 @@ export function groundCover(game, canopyAt) {
         }
       }
     }
-    preview?.(offsets, changed, view, camera)
+    preview?.(offsets.filter(tile => tile.cell), changed || dirty, view, camera)
     tufts.upload()
     low.upload()
     detail.upload()

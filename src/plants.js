@@ -1,5 +1,5 @@
 import { sampleCanopy } from './meadow.js'
-import { cameraView } from './visibility.js'
+import { cameraView, deferMesh } from './visibility.js'
 import { beacon } from '../game/sights.js'
 import { orchard } from './orchard.js'
 import { conifers } from './conifers.js'
@@ -250,7 +250,10 @@ export function plants(game = false, solids, cull) {
   const roots = new Float32Array(trees)
   const updateUnderstory = understory(game, canopyAt, stamp, solids)
   const foliage = foliageMaterial(game)
-  for (const grove of groves.values()) crowns(new Float32Array(grove.roots), foliage, grove.bounds, cull)
+  for (const grove of groves.values()) {
+    deferMesh(scene, grove.bounds, () => crowns(new Float32Array(grove.roots), foliage, grove.bounds, cull))
+  }
+
   let maxPerCell = 0
   for (const group of cells.values()) maxPerCell = Math.max(maxPerCell, group.trees.length)
   const radiusCells = 9
@@ -389,7 +392,7 @@ export function rocks(colliders, contacts, cull) {
     }`,
     { defines: colliders ? { GAME: 1 } : {} },
   )
-  const boulders = new T.InstancedMesh(geom, mat, 16000)
+  const boulders = !colliders && new T.InstancedMesh(geom, mat, 16000)
   const bins = new Map()
   const o = new T.Object3D()
   let count = 0
@@ -436,13 +439,20 @@ export function rocks(colliders, contacts, cull) {
       colliders.push({ x, z, r:size, top:o.position.y + .81 * size })
     }
     bins.set('island', shore)
+    geom.computeBoundingBox()
+    coarse.computeBoundingBox()
+    const local = geom.boundingBox.clone().union(coarse.boundingBox)
+    const box = new T.Box3()
     for (const matrices of bins.values()) {
-      // Switch a whole spatial bin only once all its rocks are distant.
-      const mesh = new T.InstancedMesh(geom, mat, matrices.length)
-      matrices.forEach((m, i) => mesh.setMatrixAt(i, m))
-      mesh.layers.enable(3)
-      scene.add(mesh)
-      cull?.(mesh, { rocks: true, coarse })
+      const bounds = new T.Box3()
+      for (const matrix of matrices) bounds.union(box.copy(local).applyMatrix4(matrix))
+      deferMesh(scene, bounds, () => {
+        const mesh = new T.InstancedMesh(geom, mat, matrices.length)
+        matrices.forEach((m, i) => mesh.setMatrixAt(i, m))
+        mesh.layers.enable(3)
+        scene.add(mesh)
+        cull?.(mesh, { rocks: true, coarse })
+      })
     }
     return
   }

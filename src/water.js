@@ -1,3 +1,4 @@
+import { waterGrid } from './water-grid.js'
 import { quality, tier } from '../game/quality.js'
 import * as T from 'three'
 import { scene, camera, shader, uniforms, heightField } from './world.js'
@@ -172,6 +173,16 @@ export function water(renderer, game = false) {
   for (let i = 0; i < points.count; i++) {
     const stretch = (t) => 280 * t + 3820 * Math.pow(t, 13)
     points.setXYZ(i, stretch(points.getX(i) / 4100), 0, 241 + stretch(points.getZ(i) / 4100))
+  }
+  if (game) {
+    const select = waterGrid(lake.geometry, res, tier(64, 100, 170, 260))
+    const previous = scene.onBeforeRender
+    scene.onBeforeRender = function (renderer, world, view, target) {
+      previous.call(this, renderer, world, view, target)
+      if (view !== camera) return
+      frustum.setFromProjectionMatrix(projection.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse))
+      lake.visible = select(frustum, view.position)
+    }
   }
   scene.add(lake)
   if (game) lake.renderOrder = 10

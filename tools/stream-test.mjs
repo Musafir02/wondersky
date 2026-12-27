@@ -19,19 +19,40 @@ try {
   })
   await page.route('**/game/main.js*', async route => {
     const response = await route.fetch()
-    const body = (await response.text()).replace('const clock =', 'window.streamTest = { chunks, game, camera }; const clock =')
+    const body = (await response.text()).replace('const clock =', `const jobs = new Map()
+      const prefetch = chunks.prefetch
+      chunks.prefetch = (kind, batch) => {
+        jobs.set(kind, batch)
+        prefetch(kind, batch)
+      }
+      window.streamTest = { chunks, game, camera, view, jobs, height }
+      const clock =`)
     await route.fulfill({ response, body })
   })
   await page.goto('http://localhost:3000/' + (gpu ? '?webgpu=1' : ''), { timeout: 90000 })
   await page.waitForSelector('#hud:not([hidden])', { timeout: 90000 })
   const snapshot = async name => {
+    const visible = await page.evaluate(async () => {
+      const { cellBounds } = await import('/src/visibility.js')
+      const { height, view, jobs } = streamTest
+      for (const [kind, batch] of jobs) {
+        const size = kind === 'grass' ? 8 : 128
+        const bounds = cellBounds(height, size, size === 8 ? 6 : .01)
+        for (const { x, z } of batch) {
+          const scale = size === 8 ? 8 : 1
+          if (!view.intersectsBox(bounds(x * scale, z * scale))) return false
+        }
+      }
+      return jobs.size === 2
+    })
+    assert.ok(visible, name + ' queued offscreen cells')
     await page.screenshot({ path: dir + '/' + name + '.png' })
     console.log(name, await page.evaluate(() => ({
       ...streamTest.chunks.stats, preview: document.querySelector('#gpu-meadow')?.textContent,
       width: document.querySelector('body>canvas').width,
     })))
   }
-  await page.waitForFunction(() => streamTest.chunks.stats.generated > 100 || streamTest.chunks.stats.failed)
+  await page.waitForFunction(() => streamTest.chunks.stats.generated > 0 && streamTest.chunks.idle || streamTest.chunks.stats.failed)
   if (gpu) {
     await page.waitForFunction(() => !document.querySelector('#gpu-meadow').textContent.includes('Starting'))
     assert.match(await page.locator('#gpu-meadow').textContent(), /[1-9]\d* \/ [1-9]\d*/)

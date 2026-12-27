@@ -121,7 +121,10 @@ export function instanceCulling(scene, occlusion) {
       if (geometry.boundingBox.max.y < floor || !view.intersectsBox(geometry.boundingBox)) {
         geometry.setDrawRange(0, 0)
       } else {
-        selectBlocks(geometry, view, floor, hidden, camera, cutoff)
+        // Drop subpixel architectural details even on the highest preset.
+        const detail = camera.isPerspectiveCamera && renderer
+          ? (2 / (renderer.domElement.height * camera.projectionMatrix.elements[5])) ** 2 : 0
+        selectBlocks(geometry, view, floor, hidden, camera, Math.max(detail, cutoff))
       }
     }
     for (const batch of batches) {
@@ -197,7 +200,7 @@ export function instanceCulling(scene, occlusion) {
     }
     function select(frustum, projection, camera, hidden, cutoff) {
       if (coarse) {
-        const distance = tier(32, 54, 95, Infinity)
+        const distance = tier(32, 54, 95, 155)
         mesh.geometry = group.distanceToPoint(camera.position) > distance ? coarse : geometry
       }
       let selection = selections.get(camera)
@@ -251,12 +254,57 @@ export function instanceCulling(scene, occlusion) {
     capture()
     return capture
   }
+  register.building = mesh => {
+    if (!mesh.userData.staticBuilding) return
+    buildingBlocks(mesh.geometry)
+    buildings.push({ mesh, matrix: new T.Matrix4() })
+  }
   register.buildings = () => {
-    scene.traverse(mesh => {
-      if (!mesh.userData.staticBuilding) return
-      buildingBlocks(mesh.geometry)
-      buildings.push({ mesh, matrix: new T.Matrix4() })
-    })
+    scene.traverse(register.building)
+    scene.addEventListener('childadded', event => register.building(event.child))
   }
   return register
+}
+
+// Bilinear terrain heights stay within the extrema of the grid samples.
+// Cache bounds separately so a view test never needs to build the mesh.
+export function cellBounds(height, size, padding, spill = 0) {
+  const cache = new Map()
+  return (x, z) => {
+    const key = x * 65536 + z
+    if (cache.has(key)) return cache.get(key)
+    let low = Infinity, high = -Infinity
+    for (let i = x - spill; i <= x + size + spill; i++) {
+      for (let j = z - spill; j <= z + size + spill; j++) {
+        const y = height(i, j)
+        low = Math.min(low, y)
+        high = Math.max(high, y)
+      }
+    }
+    const box = new T.Box3(new T.Vector3(x - spill, low, z - spill),
+      new T.Vector3(x + size + spill, high, z + size + spill)).expandByScalar(padding)
+    cache.set(key, box)
+    return box
+  }
+}
+
+// Only the main view may trigger construction. Secondary passes can reuse
+// existing meshes, but must not populate unseen parts of the map.
+const pending = new WeakMap()
+export function deferMesh(scene, box, build) {
+  if (!pending.has(scene)) pending.set(scene, new Set())
+  pending.get(scene).add({ box, build })
+}
+
+export function streamMeshes(scene, view) {
+  const batches = pending.get(scene)
+  if (!batches) return false
+  let changed = false
+  for (const batch of batches) {
+    if (!view.intersectsBox(batch.box)) continue
+    batch.build()
+    batches.delete(batch)
+    changed = true
+  }
+  return changed
 }
